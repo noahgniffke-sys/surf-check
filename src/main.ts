@@ -235,6 +235,8 @@ function renderDetail() {
     return;
   }
   $("detail").innerHTML = cu(detailPanel(s, state.snap, dayStart(), { ...state, fav: state.favs.has(s.id), comparing: state.compare.includes(s.id) }));
+  readoutNowH = 0;
+  stabilizeReadout((state.preview ?? state.scrub) == null);
   placeDetail();
 }
 
@@ -247,11 +249,21 @@ function placeDetail() {
   if (card) card.after(detail); else $("cards").prepend(detail);
 }
 
+/** Keep the readout at least as tall as its "now" view so hovering/scrubbing hours never shifts the hour bar under the cursor. */
+let readoutNowH = 0;
+function stabilizeReadout(isNowView: boolean) {
+  const ro = document.getElementById("readout"); if (!ro) return;
+  ro.style.minHeight = "";
+  if (isNowView) readoutNowH = ro.getBoundingClientRect().height;
+  else if (readoutNowH) ro.style.minHeight = readoutNowH + "px";
+}
+
 function renderScrub() {
   const s = current(); if (!s || !state.snap) return;
   $("readout").innerHTML = cu(readout(s, state.preview ?? state.scrub, state.snap.generatedAt));
   const ex = document.getElementById("explain");
   if (ex && s.full) ex.outerHTML = cu(explainSection(s, state.preview ?? state.scrub));
+  stabilizeReadout((state.preview ?? state.scrub) == null);
   const active = state.preview ?? state.scrub ?? state.snap.generatedAt - ((state.snap.generatedAt - dayStart()) % HOUR);
   document.querySelectorAll<HTMLElement>(".scrub .hr").forEach((b) => { const on = Number(b.dataset.t) === active; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
 }

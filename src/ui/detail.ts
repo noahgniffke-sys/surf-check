@@ -25,7 +25,7 @@ export function readout(s: SpotSnapshot, t: number | null, now: number): string 
   const board = isNow ? s.board : boardFor(h);
   const level = isNow ? s.verdict.level : levelFromScore(h.score);
   const has2 = h.swell2Ft != null && h.swell2Ft >= 0.4;
-  const ns = isNow ? s.nearshore : null;
+  const ns = s.nearshore ?? null; // shown for scrubbed hours too, so the readout keeps its height while hovering the hour bar
   const when = isNow ? `Now · ${fmtTime(now)}` : `${fmtDay(h.t)} ${fmtRange(h.t, h.t + HOUR)}${h.daylight ? "" : " · dark"}`;
   return `<div class="readout${isNow ? "" : " is-scrub"}" aria-live="polite">
     <div class="ro-head"><span class="ro-when">${when}</span>${badge(level, isNow ? s.verdict.label : LEVEL_LABEL[level])}
