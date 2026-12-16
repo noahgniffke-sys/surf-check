@@ -7,19 +7,24 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "tsx scripts/serve.ts --api-only",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/icons.mjs && tsc --noEmit && vite build",
     "preview": "vite build && tsx scripts/serve.ts",
     "test": "vitest run",
-    "check:api": "tsx scripts/check-api.ts"
+    "check:api": "tsx scripts/check-api.ts",
+    "icons": "node scripts/icons.mjs"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
     "typescript": "^5.6.3",
     "vite": "^6.0.0",
-    "vitest": "^3.0.0",
-    "tsx": "^4.19.0",
-    "@types/node": "^22.0.0"
+    "vitest": "^3.0.0"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4"
   }
 }

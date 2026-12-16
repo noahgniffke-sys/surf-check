@@ -16,13 +16,20 @@ Free, public, live surf check for **130 spots along the entire California + Baja
 | Baja Norte (13) | Rosarito, Calafia, Popotla, K-38, Las Gaviotas, Puerto Nuevo, La Fonda, Salsipuedes, San Miguel, 3 M's / Stacks, Playa Hermosa, Cuatro Casas, Punta Baja |
 | Baja Sur (12) | Punta Abreojos, Scorpion Bay, Punta Conejo, La Pastora, San Pedrito, Cerritos, Monumentos, Acapulquito, Zippers, Costa Azul, Shipwrecks, Nine Palms |
 
-Per spot: estimated surf height, primary swell, wind relative to the beach, tide, sea + air temp, a **Go / Caution / Stay home** verdict, a **thruster vs 6'2" groveler** pick, today's best windows, 48h wave + tide charts and a 7-day forecast. Newport Beach lifeguard hazard level and tower flags are attached to the Newport spots.
+Per spot: estimated surf height, **primary + secondary swell and wind chop** (the more energetic train drives the estimate), a **CDIP 10 m nearshore** reading (Scripps MOP model, 104 CA spots), wind relative to the beach, wind relative to the beach, tide, sea + air temp, a **Go / Caution / Stay home** verdict, a **thruster vs 6'2" groveler** pick, today's best windows, 48h wave + tide charts and a 7-day forecast. Newport Beach lifeguard hazard level and tower flags are attached to the Newport spots.
 
 Chat: `surf check` (my spots), `surf check all`, `surf check <spot>` with nicknames (`lowers`, `lane`, `pleasure point`, `obsf`, `rincon`, `c-street`, `windansea`, `k38`, `san miguel`, `scorpion bay`, `zippers`, `cerritos`…), regions and zones (`norcal`, `santa cruz`, `central coast`, `sb`, `ventura`, `socal`, `oc`, `san diego`, `baja`, `baja norte`, `baja sur`, `cabo`), `best right now`, `groveler spots`.
 
 ### UI
 
-* **Area pills** (All, ★ Mine, NorCal, Central, SoCal, OC, Baja) plus a region dropdown for the 11 regions, board filter, sort, and an instant filter box ("Showing X of Y spots"; `/` focuses it).
+* **🗺 Map view** (List/Map toggle, Leaflet + Esri Canvas light/dark tiles that follow the theme): all spots as pins colored by verdict (green Go, amber Caution, red Stay), favorite stars, selected ring, hover tooltip, click to open.
+* **📍 Near me**: sorts by distance from your location and shows mi/km on each card (falls back gracefully when location is blocked).
+* **⇄ Compare** two spots side by side: surf, score, primary/secondary swell, wind, tide, best window, board and verdict.
+* **Units**: US (ft · mph · °F) or metric (m · kt · °C), remembered per device.
+* **Live Cam ↗** links on spots with a verified public cam; **tide sweet spot** per break.
+* Installable **PWA** (192/512 icons, apple-touch-icon, standalone).
+
+* **Area pills** (All, ★ Mine, NorCal, Central, SoCal, OC, Baja) on one row plus a region dropdown for the 11 regions, board filter, sort, and an instant filter box ("Showing X of Y spots"; `/` focuses it).
 * **My Spots**: star any spot; stored in localStorage. Noah's original six Newport/HB spots are starred by default.
 * **Lean list + on-demand detail**: the list loads one small payload; the selected spot's 48h curves and 7-day forecast load from `/api/spot?id=` and are cached client-side (switching back is instant; hovering a card prefetches).
 * Swell & wind compass dial, hour scrubber, charts with axis labels / "Now" line / night shading / tide markers, light & dark mode, Guide popover, share links (`/#rincon`), accessible controls.
@@ -32,7 +39,7 @@ Chat: `surf check` (my spots), `surf check all`, `surf check <spot>` with nickna
 ```
 api/                 Vercel serverless functions (Node, Web Request/Response)
   conditions.ts      GET /api/conditions            -> lean Snapshot for all spots (~25 KB gzipped)
-  spot.ts            GET /api/spot?id=<id>          -> full detail for one spot (48h hours + 7-day)
+  spot.ts            GET /api/spot?id=<id>          -> full detail for one spot (48h hours + 7-day + CDIP nearshore)
   lifeguard.ts       GET /api/lifeguard             -> Newport lifeguard report (CDN cache s-maxage=900)
   _lib/
     spots.ts         spot config: lat/lon, beach-facing bearing, tide station, lifeguard towers

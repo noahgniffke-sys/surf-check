@@ -1,12 +1,12 @@
 // Focus panel for the selected spot: hour scrubber + tabs.
 import type { HourPoint, Snapshot, SpotSnapshot } from "../../api/_lib/types";
 import { boardFor, levelFromScore } from "../../api/_lib/scoring";
-import { compass, esc, fmtDay, fmtDeg, fmtHour, fmtRange, fmtTime, HOUR, scoreColor, shortTime, windClass } from "../lib/format";
+import { compass, esc, fmtDay, fmtDeg, fmtHour, fmtRange, fmtTime, HOUR, lenUnit, rangeNum, scoreColor, shortTime, windClass } from "../lib/format";
 import { badge, BOARD, boardBadge, remainingWindow, starButton, windPill } from "./cards";
 import { compassDial, tideChart, waveChart } from "./charts";
 
 export type Tab = "overview" | "tide" | "forecast";
-export interface DetailState { tab: Tab; scrub: number | null; preview: number | null; openDay: string | null; fav: boolean }
+export interface DetailState { tab: Tab; scrub: number | null; preview: number | null; openDay: string | null; fav: boolean; comparing: boolean }
 
 const LEVEL_LABEL = { go: "Go", caution: "Caution", stay: "Stay home" } as const;
 
@@ -23,20 +23,25 @@ export function readout(s: SpotSnapshot, t: number | null, now: number): string 
   const rising = isNow ? s.tideRising : next?.tideFt != null && h.tideFt != null ? next.tideFt > h.tideFt : null;
   const board = isNow ? s.board : boardFor(h);
   const level = isNow ? s.verdict.level : levelFromScore(h.score);
+  const has2 = h.swell2Ft != null && h.swell2Ft >= 0.4;
+  const ns = isNow ? s.nearshore : null;
   const when = isNow ? `Now · ${fmtTime(now)}` : `${fmtDay(h.t)} ${fmtRange(h.t, h.t + HOUR)}${h.daylight ? "" : " · dark"}`;
   return `<div class="readout${isNow ? "" : " is-scrub"}" aria-live="polite">
     <div class="ro-head"><span class="ro-when">${when}</span>${badge(level, isNow ? s.verdict.label : LEVEL_LABEL[level])}
       ${isNow ? "" : `<button class="link-btn" data-action="now">↺ Back to now</button>`}</div>
     <div class="ro-body"><div class="ro-main"><div class="ro-grid">
       <div class="ro"><span>Surf</span><b class="mono">${h.surfLo}–${h.surfHi} ft</b></div>
-      <div class="ro"><span>Swell</span><b class="mono">${h.swellFt ?? "–"} ft @ ${h.swellPeriod ?? "–"}s</b><small>${fmtDeg(h.swellDir)}</small></div>
+      <div class="ro"><span>Primary swell${h.dominant === 1 ? " ★" : ""}</span><b class="mono">${h.swellFt ?? "–"} ft @ ${h.swellPeriod ?? "–"}s</b><small>${fmtDeg(h.swellDir)}</small></div>
+      ${has2 ? `<div class="ro ro-2"><span>Secondary swell${h.dominant === 2 ? " ★" : ""}</span><b class="mono">${h.swell2Ft} ft @ ${h.swell2Period ?? "–"}s</b><small>${fmtDeg(h.swell2Dir)}</small></div>` : ""}
+      ${h.chopFt != null && h.chopFt >= 0.3 ? `<div class="ro"><span>Wind chop</span><b class="mono">${h.chopFt} ft @ ${h.chopPeriod ?? "–"}s</b><small>${fmtDeg(h.chopDir)}</small></div>` : ""}
       <div class="ro"><span>Wind</span>${windPill(h)}${h.gustMph ? `<small>gusts ${h.gustMph} mph</small>` : ""}</div>
       <div class="ro"><span>Tide</span><b class="mono">${h.tideFt != null ? h.tideFt.toFixed(1) + " ft" : "–"} ${rising == null ? "" : rising ? "↑" : "↓"}</b><small>${rising == null ? "" : rising ? "rising" : "falling"}</small></div>
       <div class="ro"><span>Score</span><b class="mono" style="color:${scoreColor(h.score)}">${h.score.toFixed(1)}<small>/10</small></b></div>
       <div class="ro"><span>Board</span>${boardBadge(board.pick)}</div>
     </div>
-    <p class="ro-why small">${esc(board.reason)}</p></div>
-    ${compassDial({ facing: s.facing, swellDir: h.swellDir, swellPeriod: h.swellPeriod, windDir: h.windDir, windMph: h.windMph, windCls: windClass(h), windDetail: h.windDetail })}
+    <p class="ro-why small">${esc(board.reason)}</p>
+    ${ns ? `<div class="nearshore"><span class="ns-badge">CDIP 10m Nearshore</span><span class="mono"><b>${ns.hsFt} ft</b> @ ${ns.tpS ?? "–"}s ${fmtDeg(ns.dpDeg)}</span><small class="muted">Scripps MOP <a href="${ns.url}" target="_blank" rel="noopener">${esc(ns.mop)}</a> · ${shortTime(ns.t)} · wave height at 10 m depth incl. refraction &amp; shoaling</small></div>` : ""}</div>
+    ${compassDial({ facing: s.facing, swellDir: h.swellDir, swellPeriod: h.swellPeriod, swell2Dir: has2 ? h.swell2Dir : null, swell2Period: has2 ? h.swell2Period : null, windDir: h.windDir, windMph: h.windMph, windCls: windClass(h), windDetail: h.windDetail })}
     </div>
   </div>`;
 }
@@ -81,7 +86,8 @@ function tideTab(s: SpotSnapshot, snap: Snapshot, dayStart: number): string {
     <section><h4>Tide · today</h4>${tideChart(`tide-${s.id}`, s.hours, s.todayTides, now, dayStart, 150)}</section>
     <div class="two">
       <section><h4>Today's highs & lows</h4><table class="tbl"><tbody>${s.todayTides.map((e) => `<tr class="${e.t < now ? "muted" : ""}"><td>${e.type === "H" ? "▲ High" : "▼ Low"}</td><td>${fmtTime(e.t)}</td><td><b>${e.ft.toFixed(2)} ft</b></td></tr>`).join("")}</tbody></table>
-        <p class="muted small">NOAA ${esc(s.tideStationName)} (${esc(s.tideStation)}) · MLLW</p></section>
+        <p class="muted small">${s.tideStation === "model" ? "Modeled sea level (Open-Meteo), ft relative to mean – no NOAA station" : `NOAA ${esc(s.tideStationName)} (${esc(s.tideStation)}) · MLLW`}</p>
+        <p class="small">Sweet spot here: <b class="mono">${s.tideRange[0]} ft to ${s.tideRange[1]} ft</b></p></section>
       <section><h4>Observed buoy</h4>${snap.buoy ? `<p><b>${snap.buoy.waveFt ?? "–"} ft @ ${snap.buoy.periodS ?? "–"}s</b> from ${fmtDeg(snap.buoy.dir)}<br><span class="muted small">NDBC ${snap.buoy.id} ${esc(snap.buoy.name)} · water ${snap.buoy.waterF ?? "–"}°F · ${fmtTime(snap.buoy.t)}</span></p>` : `<p class="muted">Buoy unavailable.</p>`}</section>
     </div>
   </div>`;
@@ -93,13 +99,13 @@ function forecastTab(s: SpotSnapshot, openDay: string | null): string {
     const wc = windClass({ windMph: d.amWindMph, windCat: d.amWindCat });
     return `<button class="day${open ? " open" : ""}" data-action="day" data-v="${d.date}" aria-expanded="${open}">
       <span class="d-name">${esc(d.label)}</span>
-      <span class="d-surf"><b>${d.surfLo}–${d.surfHi}</b> ft</span>
+      <span class="d-surf"><b>${rangeNum(d.surfLo, d.surfHi)}</b> ${lenUnit()}</span>
       ${badge(d.level, LEVEL_LABEL[d.level])}
       <span class="d-row"><span class="muted">Best</span> ${d.bestHour ? fmtHour(d.bestHour) : "–"} <span class="score" style="--c:${scoreColor(d.bestScore)}">${d.bestScore.toFixed(1)}</span></span>
       <span class="d-row"><span class="muted">Swell</span> ${d.swellPeriod ?? "–"}s ${compass(d.swellDir)}</span>
       <span class="d-row"><span class="muted">AM wind</span> <span class="wtxt w-${wc}">${d.amWindMph ?? "–"} mph ${compass(d.amWindDir)}</span></span>
       <span class="d-row">${BOARD[d.board].icon} ${BOARD[d.board].label}</span>
-      ${open ? `<span class="d-more">${d.tides.map((e) => `${e.type === "H" ? "▲" : "▼"} ${e.ft.toFixed(1)}' ${shortTime(e.t)}`).join(" · ")}<br>Air high ${d.airHiF ?? "–"}°F · sea ${d.seaF ?? "–"}°F · AM wind ${esc(d.amWindCat ?? "n/a")}</span>` : ""}
+      ${open ? `<span class="d-more">${d.tides.map((e) => `${e.type === "H" ? "▲" : "▼"} ${e.ft.toFixed(1)} ft ${shortTime(e.t)}`).join(" · ")}<br>Air high ${d.airHiF ?? "–"}°F · sea ${d.seaF ?? "–"}°F · AM wind ${esc(d.amWindCat ?? "n/a")}</span>` : ""}
     </button>`;
   }).join("")}</div><p class="muted small">Tap a day for tides and temps.</p></div>`;
 }
@@ -111,7 +117,7 @@ export function detailPanel(s: SpotSnapshot, snap: Snapshot, dayStart: number, s
     <header class="d-head">
       <div><p class="eyebrow">${esc(s.regionLabel)} · ${esc(s.area)} · faces ${fmtDeg(s.facing)}</p><h2 id="detail-title" tabindex="-1">${esc(s.name)}</h2>
         <div class="d-badges">${badge(s.verdict.level, s.verdict.label)}${boardBadge(s.board.pick)}</div></div>
-      <div class="d-actions">${starButton(s.id, s.shortName, st.fav, true)}<button class="icon-btn" data-action="share" data-id="${s.id}" aria-label="Copy link to ${esc(s.name)}" title="Copy link">🔗</button></div>
+      <div class="d-actions">${starButton(s.id, s.shortName, st.fav, true)}<button class="icon-btn" data-action="share" data-id="${s.id}" aria-label="Copy link to ${esc(s.name)}" title="Copy link">🔗</button><button class="icon-btn cmp-btn${st.comparing ? " on" : ""}" data-action="compare" data-id="${s.id}" aria-pressed="${st.comparing}" title="Compare side by side">⇄ <span class="hide-sm">Compare</span></button>${s.camUrl ? `<a class="icon-btn cam-btn" href="${esc(s.camUrl)}" target="_blank" rel="noopener" aria-label="Live cam for ${esc(s.name)} (opens a new tab)">📹 <span class="hide-sm">Live Cam ↗</span></a>` : ""}</div>
     </header>
     <div id="readout">${readout(s, st.preview ?? st.scrub, snap.generatedAt)}</div>
     ${scrubber(s, dayStart, snap.generatedAt, st.preview ?? st.scrub)}

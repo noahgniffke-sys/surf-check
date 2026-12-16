@@ -22,25 +22,37 @@ export function windQuality(cat: WindCategory, mph: number): "good" | "fair" | "
   return mph <= 6 ? "fair" : "poor";
 }
 
-/** Rough breaking-face estimate from offshore model swell. Documented in README. */
+const periodFactor = (p: number | null) => { const x = p ?? 8; return x < 7 ? 0.7 : x < 9 ? 0.9 : x < 11 ? 1.05 : x < 13 ? 1.25 : x < 16 ? 1.45 : 1.6; };
+function exposureFor(dir: number | null, spot: Pick<SpotConfig, "facing" | "swellBoost">): number {
+  if (dir == null) return 1;
+  const d = angDiff(dir, spot.facing);
+  let e = d <= 30 ? 1 : d <= 60 ? 0.85 : d <= 90 ? 0.6 : 0.35;
+  const b = spot.swellBoost;
+  if (b && dir >= b.from && dir <= b.to) e *= b.factor;
+  return e;
+}
+
+/**
+ * Breaking-face estimate from offshore model swell(s). Each swell train is scaled by its period and the
+ * beach's exposure to its direction; two trains combine by energy (sqrt of sum of squares), so a 14s south
+ * groundswell behind a 9s west swell is never missed. Documented in README.
+ */
 export function estimateSurf(
   swellFt: number | null, periodS: number | null, swellDir: number | null, waveFt: number | null, spot: Pick<SpotConfig, "facing" | "swellBoost">,
-): { ft: number; lo: number; hi: number } {
-  const base = Math.max(swellFt ?? 0, (waveFt ?? 0) * 0.8);
-  const p = periodS ?? 8;
-  const periodFactor = p < 7 ? 0.7 : p < 9 ? 0.9 : p < 11 ? 1.05 : p < 13 ? 1.25 : p < 16 ? 1.45 : 1.6;
-  let exposure = 1;
-  if (swellDir != null) {
-    const d = angDiff(swellDir, spot.facing);
-    exposure = d <= 30 ? 1 : d <= 60 ? 0.85 : d <= 90 ? 0.6 : 0.35;
-    const b = spot.swellBoost;
-    if (b && swellDir >= b.from && swellDir <= b.to) exposure *= b.factor;
-  }
-  const ft = Math.round(base * periodFactor * exposure * 10) / 10;
+  secondary?: { ft: number | null; period: number | null; dir: number | null } | null,
+): { ft: number; lo: number; hi: number; dominant: 1 | 2 } {
+  const a = (swellFt ?? 0) * periodFactor(periodS) * exposureFor(swellDir, spot);
+  const b = secondary?.ft ? secondary.ft * periodFactor(secondary.period) * exposureFor(secondary.dir, spot) : 0;
+  const sea = (waveFt ?? 0) * 0.8 * periodFactor(periodS) * exposureFor(swellDir, spot);
+  const raw = Math.max(Math.sqrt(a * a + b * b), sea);
+  const ft = Math.round(raw * 10) / 10;
   const lo = Math.max(0, Math.floor(ft * 0.85));
   const hi = Math.max(lo + 1, Math.round(ft * 1.15));
-  return { ft, lo, hi };
+  return { ft, lo, hi, dominant: b > a ? 2 : 1 };
 }
+
+/** Period of the swell train that drives the surf (secondary when it carries more energy at the spot). */
+export const domPeriod = (h: Pick<HourPoint, "swellPeriod" | "swell2Period"> & { dominant?: 1 | 2 }) => (h.dominant === 2 && h.swell2Period != null ? h.swell2Period : h.swellPeriod);
 
 export function sizeScore(ft: number, maxGoodFt: number): number {
   if (ft < 0.8) return 0.5;
@@ -70,10 +82,10 @@ export function tideAdj(tideFt: number | null, range: [number, number]): number 
 }
 
 export function scoreHour(
-  h: Pick<HourPoint, "surfFt" | "swellPeriod" | "windCat" | "windMph" | "tideFt">,
+  h: Pick<HourPoint, "surfFt" | "swellPeriod" | "windCat" | "windMph" | "tideFt"> & { swell2Period?: number | null; dominant?: 1 | 2 },
   spot: Pick<SpotConfig, "maxGoodFt" | "tideRange">,
 ): number {
-  const s = sizeScore(h.surfFt, spot.maxGoodFt) + periodAdj(h.swellPeriod) + windAdj(h.windCat, h.windMph) + tideAdj(h.tideFt, spot.tideRange);
+  const s = sizeScore(h.surfFt, spot.maxGoodFt) + periodAdj(domPeriod({ swellPeriod: h.swellPeriod, swell2Period: h.swell2Period ?? null, dominant: h.dominant })) + windAdj(h.windCat, h.windMph) + tideAdj(h.tideFt, spot.tideRange);
   return Math.round(Math.max(0, Math.min(10, s)) * 10) / 10;
 }
 
@@ -97,9 +109,11 @@ export function verdictFor(
   else if (h.surfFt < 2) bump("caution", `Small (${size}) – groveler fun at best.`);
   else reasons.push(`Rideable size: ${size}.`);
 
-  if (h.swellPeriod != null) {
-    if (h.swellPeriod >= 12) reasons.push(`${Math.round(h.swellPeriod)}s groundswell = more push.`);
-    else if (h.swellPeriod < 8) bump("caution", `Short-period ${Math.round(h.swellPeriod)}s windswell – weak, mushy.`);
+  const p = domPeriod(h);
+  if (h.dominant === 2 && h.swell2Period != null) reasons.push(`Secondary ${Math.round(h.swell2Period)}s ${compass(h.swell2Dir)} swell is doing the work here.`);
+  if (p != null) {
+    if (p >= 12) reasons.push(`${Math.round(p)}s groundswell = more push.`);
+    else if (p < 8) bump("caution", `Short-period ${Math.round(p)}s windswell – weak, mushy.`);
   }
 
   if (h.windCat && h.windMph != null) {
@@ -132,7 +146,7 @@ export function verdictFor(
 
 export function boardFor(h: HourPoint | null): BoardRec {
   if (!h) return { pick: "groveler", label: "6'2\" Groveler", reason: "No data – default to the forgiving board." };
-  const ft = h.surfFt, p = h.swellPeriod ?? 8, mph = h.windMph ?? 0;
+  const ft = h.surfFt, p = domPeriod(h) ?? 8, mph = h.windMph ?? 0;
   const poorWind = (h.windCat === "onshore" && mph >= 8) || (h.windCat === "cross-shore" && mph >= 12);
   if (ft >= 3.5) return { pick: "thruster", label: "Thruster (3-fin)", reason: `Chest-high+ (${h.surfLo}–${h.surfHi} ft): you want rail, hold and control.` };
   if (ft >= 2.5 && p >= 10 && !poorWind) return { pick: "thruster", label: "Thruster (3-fin)", reason: `Waist–chest with ${Math.round(p)}s push – punchy enough for the thruster.` };

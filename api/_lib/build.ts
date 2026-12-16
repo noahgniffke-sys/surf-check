@@ -59,6 +59,8 @@ function modelTides(marine: HourMap<MarineHour> | null | undefined): TideEvent[]
   if (!marine) return [];
   const pts = [...marine.entries()].filter(([, m]) => m.seaLevelFt != null).map(([t, m]) => ({ t, v: m.seaLevelFt! })).sort((a, b) => a.t - b.t);
   const out: TideEvent[] = [];
+  const mean = pts.length ? pts.reduce((a, p) => a + p.v, 0) / pts.length : 0;
+  for (const p of pts) p.v -= mean; // relative to mean sea level of the forecast window
   for (let i = 1; i + 1 < pts.length; i++) {
     const a = pts[i - 1].v, b = pts[i].v, c = pts[i + 1].v;
     const isMax = b >= a && b > c, isMin = b <= a && b < c;
@@ -156,12 +158,15 @@ function makeHour(spot: SpotConfig, t: number, ctx: Ctx, windOverride?: WindHour
   const m = ctx.marine?.get(t);
   const w = windOverride ?? ctx.wind?.get(t) ?? null;
   if (!m && !w) return null;
-  const surf = estimateSurf(m?.swellFt ?? null, m?.swellPeriod ?? null, m?.swellDir ?? null, m?.waveFt ?? null, spot);
+  const surf = estimateSurf(m?.swellFt ?? null, m?.swellPeriod ?? null, m?.swellDir ?? null, m?.waveFt ?? null, spot,
+    m ? { ft: m.swell2Ft, period: m.swell2Period, dir: m.swell2Dir } : null);
   const wc = w?.windDir != null && w.windMph != null ? classifyWind(w.windDir, w.windMph, spot.facing) : null;
   const sun = ctx.sunFor(t);
   const h: HourPoint = {
     t, surfFt: surf.ft, surfLo: surf.lo, surfHi: surf.hi,
     waveFt: round1(m?.waveFt), swellFt: round1(m?.swellFt), swellPeriod: round1(m?.swellPeriod), swellDir: m?.swellDir ?? null,
+    swell2Ft: round1(m?.swell2Ft), swell2Period: round1(m?.swell2Period), swell2Dir: m?.swell2Dir ?? null,
+    chopFt: round1(m?.chopFt), chopPeriod: round1(m?.chopPeriod), chopDir: m?.chopDir ?? null, dominant: surf.dominant,
     windMph: w?.windMph != null ? Math.round(w.windMph) : null, gustMph: w?.gustMph != null ? Math.round(w.gustMph) : null,
     windDir: w?.windDir ?? null, windCat: wc?.cat ?? null, windDetail: wc?.detail ?? null,
     airF: w?.airF != null ? Math.round(w.airF) : null, seaF: m?.seaF ?? null,
@@ -246,7 +251,7 @@ function buildSpot(spot: SpotConfig, ctx: Ctx): SpotSnapshot {
   if (!ctx.marine) notes.push("Wave model unavailable – sizes may be missing.");
   return {
     id: spot.id, name: spot.name, shortName: spot.shortName, area: spot.area, region: spot.region, regionLabel: REGION_LABEL[spot.region],
-    lat: spot.lat, lon: spot.lon, facing: spot.facing, aliases: spot.aliases, tideStation: spot.tideStation, tideStationName: tideLabel(spot.tideStation, spot.region),
+    lat: spot.lat, lon: spot.lon, facing: spot.facing, camUrl: spot.camUrl ?? null, cdipMop: spot.cdipMop ?? null, tideRange: spot.tideRange, aliases: spot.aliases, tideStation: spot.tideStation, tideStationName: tideLabel(spot.tideStation, spot.region),
     now: nowPoint, tideRising,
     nextTides: futureTides.slice(0, 2),
     todayTides: ctx.tides.filter((e) => localDateKey(e.t) === todayKey),

@@ -7,7 +7,8 @@ import type { HourPoint } from "../api/_lib/types";
 const spot = { id: "18th-st", facing: 210, maxGoodFt: 6, tideRange: [1.5, 4.5] as [number, number] };
 const hour = (o: Partial<HourPoint>): HourPoint => ({
   t: 0, surfFt: 3, surfLo: 2, surfHi: 4, waveFt: 2, swellFt: 2, swellPeriod: 12, swellDir: 220, windMph: 3, gustMph: 5, windDir: 30,
-  windCat: "offshore", windDetail: "offshore", airF: 65, seaF: 62, tideFt: 3, score: 8, daylight: true, ...o,
+  windCat: "offshore", windDetail: "offshore", airF: 65, seaF: 62, tideFt: 3, score: 8, daylight: true,
+  swell2Ft: null, swell2Period: null, swell2Dir: null, chopFt: null, chopPeriod: null, chopDir: null, dominant: 1, ...o,
 });
 
 describe("geo", () => {

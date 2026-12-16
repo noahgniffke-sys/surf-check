@@ -1,7 +1,7 @@
 // Overview pieces: lifeguard pill/panel, guide, highlight tiles, filter bar and compact spot cards.
 import type { BoardPick, HourPoint, LifeguardReport, Snapshot, SpotSnapshot, SurfWindow, VerdictLevel } from "../../api/_lib/types";
 import { REGIONS, ZONES } from "../../api/_lib/spots";
-import { compass, esc, fmtDeg, fmtRange, fmtTime, HOUR, scoreColor, windClass } from "../lib/format";
+import { compass, esc, fmtDeg, fmtDist, fmtRange, fmtTime, HOUR, lenUnit, rangeNum, scoreColor, windClass } from "../lib/format";
 
 export const BOARD: Record<BoardPick, { icon: string; label: string }> = {
   thruster: { icon: "🏄", label: "Thruster" },
@@ -15,7 +15,7 @@ export const boardBadge = (pick: BoardPick) => `<span class="board-badge b-${pic
 export function windPill(h: HourPoint | null): string {
   if (!h || h.windMph == null) return `<span class="wind-pill w-none">wind n/a</span>`;
   const rot = h.windDir == null ? 0 : (h.windDir + 180) % 360;
-  return `<span class="wind-pill w-${windClass(h)}"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" style="transform:rotate(${rot}deg)"><path d="M12 2l6 12h-4v8h-4v-8H6z" fill="currentColor"/></svg><span class="mono">${h.windMph}</span> mph ${compass(h.windDir)} · ${esc(h.windDetail ?? "")}</span>`;
+  return `<span class="wind-pill w-${windClass(h)}"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" style="transform:rotate(${rot}deg)"><path d="M12 2l6 12h-4v8h-4v-8H6z" fill="currentColor"/></svg><span class="mono">${h.windMph} mph</span> ${compass(h.windDir)} · ${esc(h.windDetail ?? "")}</span>`;
 }
 
 export function starButton(id: string, name: string, fav: boolean, big = false): string {
@@ -113,22 +113,50 @@ export function inRegion(s: SpotSnapshot, region: string, favs: Set<string>): bo
   return s.region === region;
 }
 
-export function filterBar(st: FilterState, snap: Snapshot, favs: Set<string>): string {
+export interface FilterUI { region: string; board: string; sort: string; view: "list" | "map"; hasLoc: boolean }
+export function filterBar(st: FilterUI, snap: Snapshot, favs: Set<string>): string {
   const count = (r: string) => snap.spots.filter((s) => inRegion(s, r, favs)).length;
   const isRegion = REGIONS.some((r) => r.id === st.region);
-  return `<div class="frow">
-      <div class="fgroup wrap zones" role="group" aria-label="Area">${pill("region", "all", "All", st.region, count("all"))}${pill("region", "fav", "★ Mine", st.region, count("fav"))}${ZONES.map((z) => pill("region", "z:" + z.id, z.label, st.region, count("z:" + z.id))).join("")}</div>
+  return `<div class="fgroup zones" role="group" aria-label="Area">${pill("region", "all", "All", st.region, count("all"))}${pill("region", "fav", "★ Mine", st.region, count("fav"))}${ZONES.map((z) => pill("region", "z:" + z.id, z.label, st.region, count("z:" + z.id))).join("")}</div>
+    <div class="frow">
       <label class="rselect${isRegion ? " on" : ""}"><span class="sr-only">Region</span>
         <select id="region-select" aria-label="Region">
           <option value="" ${isRegion ? "" : "selected"}>All regions…</option>
           ${REGIONS.map((r) => `<option value="${r.id}" ${st.region === r.id ? "selected" : ""}>${esc(r.label)} (${count(r.id)})</option>`).join("")}
         </select>
       </label>
+      <div class="fgroup seg" role="group" aria-label="View">${pill("view", "list", "☰ List", st.view)}${pill("view", "map", "🗺 Map", st.view)}</div>
     </div>
     <div class="frow">
       <div class="fgroup" role="group" aria-label="Board">${pill("board", "all", "All boards", st.board)}${pill("board", "thruster", "🏄 Thruster", st.board)}${pill("board", "groveler", "🐟 Groveler", st.board)}</div>
-      <div class="fgroup" role="group" aria-label="Sort by"><span class="flabel">Sort</span>${pill("sort", "best", "Best now", st.sort)}${pill("sort", "biggest", "Biggest", st.sort)}${pill("sort", "wind", "Cleanest wind", st.sort)}</div>
+      <div class="fgroup" role="group" aria-label="Sort by"><span class="flabel">Sort</span>${pill("sort", "best", "Best now", st.sort)}${pill("sort", "biggest", "Biggest", st.sort)}${pill("sort", "wind", "Cleanest", st.sort)}${pill("sort", "near", st.hasLoc ? "📍 Nearest" : "📍 Near me", st.sort)}</div>
     </div>`;
+}
+
+/** Side-by-side comparison of two (or one, waiting for a second) spots. */
+export function compareStrip(spots: SpotSnapshot[]): string {
+  if (!spots.length) return "";
+  const rows: [string, (s: SpotSnapshot) => string][] = [
+    ["Verdict", (s) => badge(s.verdict.level, s.verdict.label)],
+    ["Surf", (s) => (s.now ? `<b class="mono">${s.now.surfLo}–${s.now.surfHi} ft</b>` : "–")],
+    ["Score", (s) => (s.now ? scorePill(s.now.score) : "–")],
+    ["Primary swell", (s) => (s.now ? `<span class="mono">${s.now.swellFt ?? "–"} ft @ ${s.now.swellPeriod ?? "–"}s ${compass(s.now.swellDir)}</span>` : "–")],
+    ["Secondary swell", (s) => (s.now?.swell2Ft != null && s.now.swell2Ft >= 0.4 ? `<span class="mono">${s.now.swell2Ft} ft @ ${s.now.swell2Period ?? "–"}s ${compass(s.now.swell2Dir)}</span>` : `<span class="muted">none</span>`)],
+    ["Wind", (s) => windPill(s.now)],
+    ["Tide", (s) => (s.now?.tideFt != null ? `<span class="mono">${s.now.tideFt.toFixed(1)} ft</span> ${s.tideRising == null ? "" : s.tideRising ? "↑" : "↓"}` : "–")],
+    ["Best window left", (s) => (s.rest ? `<span class="mono">${fmtRange(s.rest.start, s.rest.end)}</span> · ${s.rest.score.toFixed(1)}` : `<span class="muted">done for today</span>`)],
+    ["Board", (s) => boardBadge(s.board.pick)],
+  ];
+  const head = spots.map((s) => `<th scope="col"><button class="link-btn strong" data-action="select" data-id="${s.id}">${esc(s.shortName)}</button><span class="muted small"> ${esc(s.area)}</span> <button class="icon-btn sm" data-action="compare-remove" data-id="${s.id}" aria-label="Remove ${esc(s.shortName)} from compare">✕</button></th>`).join("");
+  const winner = spots.length === 2 && spots[0].now && spots[1].now ? (spots[0].now.score >= spots[1].now.score ? spots[0] : spots[1]) : null;
+  return `<div class="panel compare" role="region" aria-label="Compare spots">
+    <div class="panel-head"><h3>⇄ Compare</h3><button class="icon-btn sm" data-action="compare-clear" aria-label="Close compare">✕</button></div>
+    ${spots.length < 2 ? `<p class="muted small">Pick a second spot and press <b>⇄ Compare</b> in its detail header (or tap a map pin, then Compare).</p>` : ""}
+    <div class="cmp-scroll"><table class="cmp"><thead><tr><th></th>${head}</tr></thead><tbody>
+      ${rows.map(([label, fn]) => `<tr><th scope="row">${label}</th>${spots.map((s) => `<td>${fn(s)}</td>`).join("")}</tr>`).join("")}
+    </tbody></table></div>
+    ${winner ? `<p class="cmp-win">🏆 <b>${esc(winner.shortName)}</b> looks better right now (${winner.now!.score.toFixed(1)}/10).</p>` : ""}
+  </div>`;
 }
 
 export function miniBar(s: SpotSnapshot, dayStart: number, now: number): string {
@@ -138,17 +166,17 @@ export function miniBar(s: SpotSnapshot, dayStart: number, now: number): string 
   return `<div class="minibar" aria-hidden="true">${day.map((h) => `<span style="background:${scoreColor(h.score, h.daylight)}"></span>`).join("")}${wins}<i style="left:${nowPct}%"></i></div>`;
 }
 
-export function spotCard(s: SpotSnapshot, selected: boolean, fav: boolean, dayStart: number, now: number): string {
+export function spotCard(s: SpotSnapshot, selected: boolean, fav: boolean, dayStart: number, now: number, distKm: number | null = null): string {
   const n = s.now;
   const label = `${s.name}, ${s.area}. ${s.verdict.label}${n ? `, ${n.surfLo} to ${n.surfHi} feet, score ${n.score.toFixed(1)}, ${BOARD[s.board.pick].label}` : ""}`;
   return `<article class="spot${selected ? " is-selected" : ""}" data-id="${s.id}">
     <button class="spot-hit" data-action="select" data-id="${s.id}" aria-pressed="${selected}" aria-label="${esc(label)}"></button>
     <div class="spot-top">
-      <div class="spot-name"><h3>${esc(s.shortName)}</h3><span class="muted small">${esc(s.area)}</span></div>
+      <div class="spot-name"><h3>${esc(s.shortName)}</h3><span class="muted small">${esc(s.area)}${distKm != null ? ` · <span class="dist mono">📍 ${fmtDist(distKm)}</span>` : ""}</span></div>
       <div class="spot-badges">${badge(s.verdict.level, s.verdict.label)}${n ? scorePill(n.score) : ""}${starButton(s.id, s.shortName, fav)}</div>
     </div>
     <div class="spot-mid">
-      <div class="surf"><b class="mono">${n ? `${n.surfLo}–${n.surfHi}` : "–"}</b><span>ft</span></div>
+      <div class="surf"><b class="mono">${n ? rangeNum(n.surfLo, n.surfHi) : "–"}</b><span>${lenUnit()}</span></div>
       <div class="spot-meta">
         <span class="swell mono">${n ? `${n.swellFt ?? "–"} ft @ ${n.swellPeriod ?? "–"}s ${compass(n.swellDir)}` : "no swell data"}</span>
         ${windPill(n)}

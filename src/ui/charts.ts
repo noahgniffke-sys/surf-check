@@ -1,7 +1,7 @@
 // Interactive SVG charts + the swell/wind compass dial. Charts are drawn in a 1000x100 box
 // stretched to the container; labels, markers and tooltips are HTML positioned in %.
 import type { HourPoint, TideEvent } from "../../api/_lib/types";
-import { compass, esc, fmtDay, fmtHour, HOUR, shortTime } from "../lib/format";
+import { cu, compass, esc, fmtDay, fmtHour, HOUR, shortTime } from "../lib/format";
 
 export interface ChartPoint { t: number; v: number; tip: string }
 interface Series { t0: number; t1: number; min: number; max: number; points: ChartPoint[] }
@@ -89,7 +89,7 @@ export function tideChart(id: string, hours: HourPoint[], events: TideEvent[], n
   const s: Series = { t0: dayStart, t1: dayStart + 24 * HOUR, min: Math.min(...vals) - 0.6, max: Math.max(...vals) + 0.9, points: inDay };
   return chart(id, s, {
     cls: "tide", height, now, unit: "'",
-    markers: events.map((e) => ({ t: e.t, v: e.ft, label: `${e.type === "H" ? "▲" : "▼"} ${e.ft.toFixed(1)}' ${shortTime(e.t)}`, up: e.type === "H" })),
+    markers: events.map((e) => ({ t: e.t, v: e.ft, label: cu(`${e.type === "H" ? "▲" : "▼"} ${e.ft.toFixed(1)} ft ${shortTime(e.t)}`), up: e.type === "H" })),
     shade: nights(hours.filter((h) => h.t >= dayStart && h.t < dayStart + 24 * HOUR)),
     xLabels: [0, 3, 6, 9, 12, 15, 18, 21].map((k) => ({ t: dayStart + k * HOUR, label: ["12a", "3a", "6a", "9a", "12p", "3p", "6p", "9p"][k / 3] })),
     yTicks: niceTicks(s.min, s.max), ariaLabel: "Tide height today with highs and lows; shaded areas are night. Hover or tap for details.",
@@ -109,7 +109,7 @@ export function bindChartTooltips(root: HTMLElement) {
     guide.hidden = dot.hidden = tip.hidden = false;
     guide.style.left = dot.style.left = `${x}%`;
     dot.style.top = `${y}%`;
-    tip.innerHTML = best.tip;
+    tip.innerHTML = cu(best.tip);
     tip.style.left = `${Math.min(85, Math.max(15, x))}%`;
     tip.style.top = `${Math.max(0, y)}%`;
     el.dataset.pos = String(x / 100);
@@ -133,7 +133,7 @@ export function bindChartTooltips(root: HTMLElement) {
 }
 
 /** Compass dial: coastline (land shaded), beach-facing arrow, incoming swell and wind arrows. */
-export function compassDial(o: { facing: number; swellDir: number | null; swellPeriod: number | null; windDir: number | null; windMph: number | null; windCls: string; windDetail: string | null }): string {
+export function compassDial(o: { facing: number; swellDir: number | null; swellPeriod: number | null; swell2Dir?: number | null; swell2Period?: number | null; windDir: number | null; windMph: number | null; windCls: string; windDetail: string | null }): string {
   const C = 70, R = 50;
   const pt = (deg: number, r: number) => { const a = (deg * Math.PI) / 180; return [C + r * Math.sin(a), C - r * Math.cos(a)] as const; };
   const land = o.facing + 180;
@@ -146,11 +146,13 @@ export function compassDial(o: { facing: number; swellDir: number | null; swellP
     return `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" class="${cls}" marker-end="url(#${marker})"/>`;
   };
   const [fx, fy] = pt(o.facing, 24);
-  const desc = `Beach faces ${compass(o.facing)}. Swell from ${compass(o.swellDir)}${o.swellPeriod ? ` at ${Math.round(o.swellPeriod)} seconds` : ""}. Wind from ${compass(o.windDir)}${o.windMph != null ? ` at ${o.windMph} mph` : ""}, ${o.windDetail ?? "unknown"}.`;
+  const has2 = o.swell2Dir != null;
+  const desc = `Beach faces ${compass(o.facing)}. Swell from ${compass(o.swellDir)}${o.swellPeriod ? ` at ${Math.round(o.swellPeriod)} seconds` : ""}.${has2 ? ` Secondary swell from ${compass(o.swell2Dir)}${o.swell2Period ? ` at ${Math.round(o.swell2Period)} seconds` : ""}.` : ""} Wind from ${compass(o.windDir)}${o.windMph != null ? ` at ${o.windMph} mph` : ""}, ${o.windDetail ?? "unknown"}.`;
   return `<figure class="dial">
     <svg viewBox="0 0 140 140" role="img" aria-label="${esc(desc)}">
       <defs>
         <marker id="ah-swell" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-swell"/></marker>
+        <marker id="ah-swell2" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-swell2"/></marker>
         <marker id="ah-wind" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-wind w-${o.windCls}"/></marker>
       </defs>
       <circle cx="${C}" cy="${C}" r="${R}" class="sea"/>
@@ -158,12 +160,14 @@ export function compassDial(o: { facing: number; swellDir: number | null; swellP
       <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="coast"/>
       ${ticks}${lbl}
       <line x1="${C}" y1="${C}" x2="${fx}" y2="${fy}" class="facing"/>
+      ${has2 ? arrow(o.swell2Dir!, "swell2-arrow", "ah-swell2") : ""}
       ${arrow(o.swellDir, "swell-arrow", "ah-swell")}
       ${arrow(o.windDir, `wind-arrow w-${o.windCls}`, "ah-wind")}
       <circle cx="${C}" cy="${C}" r="3" class="hub"/>
     </svg>
     <figcaption class="dial-key small">
       <span><i class="key swell"></i>Swell ${compass(o.swellDir)} <span class="mono">${o.swellPeriod ? Math.round(o.swellPeriod) + "s" : ""}</span></span>
+      ${has2 ? `<span><i class="key swell2"></i>2nd swell ${compass(o.swell2Dir)} <span class="mono">${o.swell2Period ? Math.round(o.swell2Period) + "s" : ""}</span></span>` : ""}
       <span><i class="key wind w-${o.windCls}"></i>Wind ${compass(o.windDir)} · ${esc(o.windDetail ?? "n/a")}</span>
       <span><i class="key land"></i>Land · beach faces ${compass(o.facing)}</span>
     </figcaption>

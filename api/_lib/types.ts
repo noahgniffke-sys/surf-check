@@ -15,6 +15,13 @@ export interface HourPoint {
   swellFt: number | null; // primary swell height (model)
   swellPeriod: number | null;
   swellDir: number | null; // degrees, direction swell comes FROM
+  swell2Ft: number | null; // secondary swell (model)
+  swell2Period: number | null;
+  swell2Dir: number | null;
+  chopFt: number | null;   // local wind waves
+  chopPeriod: number | null;
+  chopDir: number | null;
+  dominant: 1 | 2;         // which swell drives the surf estimate (2 = secondary)
   windMph: number | null;
   gustMph: number | null;
   windDir: number | null;  // degrees, direction wind comes FROM
@@ -81,6 +88,22 @@ export interface SpotSnapshot {
   daily: DayForecast[];    // up to 7 days
   lifeguard: { agency: string; hazard: string | null; towers: TowerNote[] } | null;
   notes: string[];
+  /** Verified public live-cam page (HTTP 200), if any. */
+  camUrl: string | null;
+  /** Nearest Scripps CDIP MOP alongshore point (California only). */
+  cdipMop: string | null;
+  /** Only on /api/spot: CDIP nearshore reading (null if unavailable or THREDDS was slow). */
+  nearshore?: Nearshore | null;
+  /** Tide sweet spot for this break (ft, MLLW; modeled spots: relative to mean sea level). */
+  tideRange: [number, number];
+}
+
+/** Scripps CDIP MOP nearshore model (10 m depth, refraction + shoaling included). */
+export interface Nearshore {
+  mop: string; depthM: number; lat: number; lon: number;
+  t: number; hsFt: number; tpS: number | null; dpDeg: number | null;
+  series: { t: number; hsFt: number; tpS: number | null; dpDeg: number | null }[];
+  url: string;
 }
 
 export interface SourceStatus { id: string; name: string; ok: boolean; detail: string }

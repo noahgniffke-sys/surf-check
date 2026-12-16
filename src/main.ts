@@ -3,8 +3,9 @@ import type { Snapshot, SpotSnapshot } from "../api/_lib/types";
 import { DEFAULT_FAVORITES } from "../api/_lib/spots";
 import { fetchSnapshot, fetchSpot } from "./lib/api";
 import { spotMatchesQuery } from "./lib/command";
-import { esc, HOUR, shortTime } from "./lib/format";
-import { bestNow, filterBar, inRegion, guidePanel, highlights, lifeguardPanel, lifeguardPill, spotCard } from "./ui/cards";
+import { cu, esc, getUnits, haversineKm, HOUR, setUnits, shortTime, type Units } from "./lib/format";
+import { bestNow, compareStrip, filterBar, inRegion, guidePanel, highlights, lifeguardPanel, lifeguardPill, spotCard } from "./ui/cards";
+import type { SpotMap } from "./ui/map";
 import { answer, QUICK_PROMPTS } from "./ui/chat";
 import { bindChartTooltips } from "./ui/charts";
 import { detailPanel, readout, type Tab } from "./ui/detail";
@@ -13,6 +14,11 @@ const REFRESH_MS = 15 * 60_000;
 const WIDE = window.matchMedia("(min-width: 1100px)");
 const FAV_KEY = "surfcheck.favorites.v1";
 const THEME_KEY = "surfcheck.theme";
+const UNITS_KEY = "surfcheck.units";
+const VIEW_KEY = "surfcheck.view";
+const ls = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+setUnits(ls(UNITS_KEY) === "metric" ? "metric" : "us");
 
 function loadFavs(): Set<string> {
   try { const v = JSON.parse(localStorage.getItem(FAV_KEY) ?? "null"); if (Array.isArray(v)) return new Set(v); } catch { /* ignore */ }
@@ -34,7 +40,12 @@ const state = {
   lgOpen: false, guideOpen: false,
   favs: loadFavs(),
   reply: null as { title: string; html: string } | null,
+  view: (ls(VIEW_KEY) === "map" ? "map" : "list") as "list" | "map",
+  compare: [] as string[],
+  loc: null as { lat: number; lon: number } | null,
 };
+let spotMap: SpotMap | null = null;
+let mapLoading: Promise<void> | null = null;
 
 const isDark = () => document.documentElement.dataset.theme === "dark";
 function setTheme(t: "light" | "dark", persist = true) {
@@ -43,6 +54,7 @@ function setTheme(t: "light" | "dark", persist = true) {
   if (persist) try { localStorage.setItem(THEME_KEY, t); } catch { /* ignore */ }
   const b = document.querySelector<HTMLButtonElement>('[data-action="theme"]');
   if (b) { b.setAttribute("aria-pressed", String(t === "dark")); b.textContent = t === "dark" ? "☀︎" : "☾"; b.title = t === "dark" ? "Switch to light mode" : "Switch to dark mode"; }
+  spotMap?.setTheme(t === "dark");
 }
 
 const app = document.getElementById("app")!;
@@ -53,6 +65,7 @@ app.innerHTML = `
     <div class="top-actions">
       <span id="lgpill"></span>
       <button class="icon-btn" data-action="guide" aria-expanded="false" aria-controls="guidepanel" aria-label="How to read Surf Check" title="Guide">?</button>
+      <button class="icon-btn units-btn" data-action="units" aria-pressed="false" aria-label="Units" title="Switch units">ft</button>
       <button class="icon-btn" data-action="theme" aria-pressed="false" aria-label="Dark mode">☾</button>
       <button class="icon-btn" data-action="refresh" aria-label="Refresh conditions now" title="Refresh now">↻</button>
     </div>
@@ -70,6 +83,7 @@ app.innerHTML = `
     <div id="reply" aria-live="polite"></div>
   </section>
   <section class="highlights" id="highlights" aria-label="Highlights"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></section>
+  <section id="comparewrap" aria-live="polite"></section>
   <main class="layout" id="main">
     <section class="list" aria-label="Spots">
       <div class="filters" id="filters"></div>
@@ -78,6 +92,8 @@ app.innerHTML = `
         <input id="spot-search" type="search" placeholder="Filter 130 spots: lowers, rincon, steamer lane, k-38, scorpion bay…" autocomplete="off" />
         <span id="count" class="fcount small" aria-live="polite"></span>
       </div>
+      <div class="mapwrap" id="mapwrap" hidden><div id="map" class="map" aria-label="Map of surf spots. Pins are colored by verdict: green go, amber caution, red stay."></div>
+        <p class="map-legend small"><span><i class="pin v-go"></i>Go</span><span><i class="pin v-caution"></i>Caution</span><span><i class="pin v-stay"></i>Stay out</span><span><i class="pin v-go fav">★</i>Favorite</span><span class="muted">Tap a pin for details</span></p></div>
       <div class="cards" id="cards"><div class="skeleton tall"></div><div class="skeleton tall"></div></div>
     </section>
     <aside class="detail" id="detail" aria-label="Spot detail" tabindex="-1"></aside>
@@ -125,8 +141,10 @@ function visibleSpots(): SpotSnapshot[] {
     const cat = n.windMph < 5 || n.windCat === "offshore" ? 0 : n.windCat === "cross-shore" ? 1 : 2;
     return cat * 50 + n.windMph;
   };
+  const loc = state.loc;
   list = [...list].sort((a, b) =>
-    state.sort === "biggest" ? (b.now?.surfFt ?? 0) - (a.now?.surfFt ?? 0)
+    state.sort === "near" && loc ? haversineKm(loc, a) - haversineKm(loc, b)
+    : state.sort === "biggest" ? (b.now?.surfFt ?? 0) - (a.now?.surfFt ?? 0)
     : state.sort === "wind" ? windRank(a) - windRank(b)
     : (b.now?.score ?? 0) - (a.now?.score ?? 0));
   return list;
@@ -151,7 +169,7 @@ function renderPanels() {
 
 function renderReply() {
   $("reply").innerHTML = state.reply
-    ? `<div class="reply-card"><div class="reply-head"><b>${esc(state.reply.title)}</b><button class="icon-btn sm" data-action="dismiss" aria-label="Dismiss reply">✕</button></div><div class="reply-body">${state.reply.html}</div></div>`
+    ? `<div class="reply-card"><div class="reply-head"><b>${esc(state.reply.title)}</b><button class="icon-btn sm" data-action="dismiss" aria-label="Dismiss reply">✕</button></div><div class="reply-body">${cu(state.reply.html)}</div></div>`
     : "";
 }
 
@@ -160,12 +178,48 @@ function renderList() {
   const detail = $("detail");
   if (detail.parentElement?.id === "cards") $("main").appendChild(detail);
   const list = visibleSpots();
-  $("filters").innerHTML = filterBar(state, snap, state.favs);
+  $("filters").innerHTML = filterBar({ ...state, hasLoc: !!state.loc }, snap, state.favs);
   $("count").textContent = `Showing ${list.length} of ${snap.spots.length} spots`;
+  const isMap = state.view === "map";
+  $("mapwrap").hidden = !isMap;
+  $("cards").classList.toggle("map-mode", isMap);
   $("cards").innerHTML = list.length
-    ? list.map((s) => spotCard(s, s.id === state.selected, state.favs.has(s.id), dayStart(), snap.generatedAt)).join("")
+    ? cu(list.map((s) => spotCard(s, s.id === state.selected, state.favs.has(s.id), dayStart(), snap.generatedAt, state.loc ? haversineKm(state.loc, s) : null)).join(""))
     : `<div class="empty">No spots match. <button class="link-btn" data-action="reset-filters">Reset filters</button></div>`;
   placeDetail();
+  if (isMap) renderMap(list);
+  renderCompare();
+}
+
+function renderMap(list = visibleSpots()) {
+  if (spotMap) { spotMap.invalidate(); spotMap.update(list, state.selected, state.favs, `${state.region}|${state.board}|${state.query}`); return; }
+  if (!mapLoading) mapLoading = import("./ui/map").then(({ createMap }) => {
+    spotMap = createMap($("map"), (id) => select(id, { scroll: false }), isDark());
+    spotMap.update(visibleSpots(), state.selected, state.favs, `${state.region}|${state.board}|${state.query}`);
+  }).catch((e) => { toast("Map failed to load: " + (e as Error).message); mapLoading = null; });
+}
+
+function renderCompare() {
+  const spots = state.compare.map((id) => state.snap?.spots.find((s) => s.id === id)).filter(Boolean) as SpotSnapshot[];
+  $("comparewrap").innerHTML = cu(compareStrip(spots));
+}
+
+function setUnitsUI(u: Units, rerender = true) {
+  setUnits(u); lsSet(UNITS_KEY, u);
+  const b = document.querySelector<HTMLButtonElement>('[data-action="units"]');
+  if (b) { b.textContent = u === "us" ? "ft" : "m"; b.setAttribute("aria-pressed", String(u === "metric")); b.title = u === "us" ? "Using US units (ft, mph, °F). Switch to metric" : "Using metric (m, kt, °C). Switch to US units"; b.setAttribute("aria-label", b.title); }
+  if (rerender && state.snap) { renderAll(); spotMap?.update(visibleSpots(), state.selected, state.favs, `${state.region}|${state.board}|${state.query}`); }
+}
+
+function nearMe() {
+  if (state.loc) { state.sort = "near"; renderList(); return; }
+  if (!("geolocation" in navigator)) { toast("Location isn't available in this browser"); return; }
+  toast("Finding spots near you…");
+  navigator.geolocation.getCurrentPosition(
+    (p) => { state.loc = { lat: p.coords.latitude, lon: p.coords.longitude }; state.sort = "near"; renderList(); const s = visibleSpots()[0]; toast(s ? `Closest: ${s.shortName}` : "Sorted by distance"); },
+    (err) => { toast(err.code === err.PERMISSION_DENIED ? "Location blocked – allow it in your browser settings, or pick an area instead" : "Couldn't get your location – try again"); state.sort = state.sort === "near" ? "best" : state.sort; renderList(); },
+    { enableHighAccuracy: false, timeout: 10_000, maximumAge: 10 * 60_000 },
+  );
 }
 
 function renderDetail() {
@@ -179,7 +233,7 @@ function renderDetail() {
     if (!err) ensureFull(s.id);
     return;
   }
-  $("detail").innerHTML = detailPanel(s, state.snap, dayStart(), { ...state, fav: state.favs.has(s.id) });
+  $("detail").innerHTML = cu(detailPanel(s, state.snap, dayStart(), { ...state, fav: state.favs.has(s.id), comparing: state.compare.includes(s.id) }));
   placeDetail();
 }
 
@@ -187,13 +241,14 @@ function renderDetail() {
 function placeDetail() {
   const detail = $("detail");
   if (WIDE.matches) { if (detail.parentElement !== $("main")) $("main").appendChild(detail); return; }
+  if (state.view === "map") { $("mapwrap").after(detail); return; }
   const card = document.querySelector(`.spot[data-id="${state.selected}"]`);
   if (card) card.after(detail); else $("cards").prepend(detail);
 }
 
 function renderScrub() {
   const s = current(); if (!s || !state.snap) return;
-  $("readout").innerHTML = readout(s, state.preview ?? state.scrub, state.snap.generatedAt);
+  $("readout").innerHTML = cu(readout(s, state.preview ?? state.scrub, state.snap.generatedAt));
   const active = state.preview ?? state.scrub ?? state.snap.generatedAt - ((state.snap.generatedAt - dayStart()) % HOUR);
   document.querySelectorAll<HTMLElement>(".scrub .hr").forEach((b) => { const on = Number(b.dataset.t) === active; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
 }
@@ -201,7 +256,7 @@ function renderScrub() {
 function renderAll() {
   renderStatus(); renderPanels(); renderReply();
   if (!state.snap) return;
-  $("highlights").innerHTML = highlights(state.snap, state.favs);
+  $("highlights").innerHTML = cu(highlights(state.snap, state.favs));
   renderList(); renderDetail();
   $("foot").innerHTML = `<div class="sources">${state.snap.sources.map((s) => `<span class="src ${s.ok ? "ok" : "bad"}" title="${esc(s.detail)}"><span aria-hidden="true">${s.ok ? "●" : "○"}</span> ${esc(s.name)}<span class="sr-only">: ${s.ok ? "working" : "unavailable"}</span></span>`).join("")}</div>
     <p>Surf heights are estimates from model swell, period and each beach's exposure – always check with lifeguards. Not affiliated with Surfline or the City of Newport Beach. <a href="https://github.com/noahgniffke-sys/surf-check" target="_blank" rel="noopener">Source on GitHub</a></p>`;
@@ -214,7 +269,8 @@ function select(id: string, opts: { scroll?: boolean; scrub?: number | null } = 
   state.preview = null;
   history.replaceState(null, "", "#" + id);
   renderList(); renderDetail();
-  if (opts.scroll !== false && !WIDE.matches) document.querySelector(`.spot[data-id="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (state.view === "map") spotMap?.focus(id);
+  if (opts.scroll !== false && !WIDE.matches && state.view === "list") document.querySelector(`.spot[data-id="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 function toast(msg: string) {
@@ -270,7 +326,20 @@ document.addEventListener("click", (e) => {
     case "window": state.tab = "overview"; select(el.dataset.id!, { scrub: Number(el.dataset.t) }); break;
     case "region": state.region = v; renderList(); break;
     case "board": state.board = v; renderList(); break;
-    case "sort": state.sort = v; renderList(); break;
+    case "sort": if (v === "near") nearMe(); else { state.sort = v; renderList(); } break;
+    case "view": state.view = v as "list" | "map"; lsSet(VIEW_KEY, v); renderList(); renderDetail(); break;
+    case "units": setUnitsUI(getUnits() === "us" ? "metric" : "us"); toast(getUnits() === "us" ? "Units: ft · mph · °F" : "Units: m · kt · °C"); break;
+    case "compare": {
+      const id = el.dataset.id!;
+      if (state.compare.includes(id)) state.compare = state.compare.filter((x) => x !== id);
+      else state.compare = [...state.compare.filter((x) => x !== id), id].slice(-2);
+      renderCompare(); renderDetail();
+      if (state.compare.length === 2) $("comparewrap").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      else if (state.compare.includes(id)) toast("Added to compare – now pick a second spot");
+      break;
+    }
+    case "compare-remove": state.compare = state.compare.filter((x) => x !== el.dataset.id); renderCompare(); renderDetail(); break;
+    case "compare-clear": state.compare = []; renderCompare(); renderDetail(); break;
     case "reset-filters": state.region = state.board = "all"; state.query = ""; ($("spot-search") as HTMLInputElement).value = ""; renderList(); break;
     case "tab": state.tab = v as Tab; renderDetail(); document.getElementById(`tab-${v}`)?.focus(); break;
     case "scrub": state.scrub = Number(el.dataset.t); state.preview = null; renderScrub(); break;
@@ -286,7 +355,7 @@ document.addEventListener("click", (e) => {
       saveFavs();
       const name = state.snap?.spots.find((s) => s.id === id)?.shortName ?? id;
       toast(on ? `★ Added ${name} to favorites` : `Removed ${name} from favorites`);
-      $("highlights").innerHTML = state.snap ? highlights(state.snap, state.favs) : "";
+      $("highlights").innerHTML = state.snap ? cu(highlights(state.snap, state.favs)) : "";
       renderList(); renderDetail();
       document.querySelector<HTMLElement>(`${el.classList.contains("big") ? ".d-actions " : `.spot[data-id="${id}"] `}.star`)?.focus();
       break;
@@ -338,6 +407,7 @@ window.addEventListener("hashchange", () => { const id = decodeURIComponent(loca
 bindChartTooltips(document.body);
 WIDE.addEventListener("change", () => placeDetail());
 setTheme(isDark() ? "dark" : "light", false);
+setUnitsUI(getUnits(), false);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - state.lastFetch > REFRESH_MS) load(); });
 setInterval(() => load(), REFRESH_MS);
 load();

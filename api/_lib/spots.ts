@@ -44,6 +44,10 @@ export interface SpotConfig {
   lifeguardAgency: "newport" | null;
   lifeguardTowers: string[];
   notes: string[];
+  /** Verified public live-cam page (checked for HTTP 200). */
+  camUrl?: string;
+  /** Nearest Scripps CDIP MOP alongshore point (10 m depth). */
+  cdipMop?: string;
 }
 
 /** Noah's original six – starred by default in the UI. */
@@ -388,5 +392,29 @@ export const SPOTS: SpotConfig[] = [
   s("nine-palms", "Nine Palms", "East Cape", "baja-sur", 23.1400, -109.4900, 120, MODEL,
     ["nine palms", "9 palms", "santa elena"], "Long sand-bottom right on the East Cape; needs big S swell."),
 ];
+
+/** Spot-specific tide sweet spots (ft MLLW; Baja Sur: ft relative to modeled mean sea level). */
+export const TIDE_WINDOWS: Record<string, [number, number]> = {"lower-trestles": [0.5,4.5], "upper-trestles": [0.5,4], "church": [1,4], "san-onofre": [1,4.5], "cottons": [1,4], "lasuen": [0.5,3.5], "t-street": [1,4], "doheny": [2,5], "strands": [1.5,5], "salt-creek": [1,4], "brooks-st": [0.5,3.5], "thalia-st": [1,4], "rockpile": [0,3], "wedge": [2.5,6], "newport-point": [1,4], "swamis": [0,3], "cardiff-reef": [0,3], "blacks": [0.5,4], "windansea": [1,4], "tourmaline": [0.5,4], "sunset-cliffs": [0.5,4], "ob-pier": [1,5], "ponto": [1,4.5], "malibu": [0.5,3.5], "topanga": [1,4], "sunset-pch": [0.5,3.5], "leo-carrillo": [0,3], "redondo-breakwater": [1,4], "county-line": [0.5,3.5], "rincon": [0,3.5], "c-street": [0.5,4], "emma-wood": [0.5,4], "mondos": [0.5,4], "hammonds": [0,3], "sandspit": [2,5], "leadbetter": [0.5,3.5], "campus-point": [0,3], "coal-oil-point": [0,3], "el-capitan": [0.5,3.5], "steamer-lane": [1,4.5], "cowells": [1,4.5], "pleasure-point": [0,3.5], "the-hook": [0,3.5], "capitola": [2,5], "natural-bridges": [0,3.5], "mitchells-cove": [0,3], "ocean-beach-sf": [2,5.5], "mavericks": [0,3.5], "morro-rock": [2,5.5], "asilomar": [1,4], "carmel-beach": [2,5], "k-38": [0.5,4], "san-miguel": [1,4.5], "three-ms": [1,4], "salsipuedes": [1,4], "calafia": [0.5,3.5], "scorpion-bay": [-1.5,1], "zippers": [-0.5,2], "monumentos": [-0.5,2], "san-pedrito": [-1,1.5], "acapulquito": [-1,2], "punta-abreojos": [-1.5,1]};
+
+/** Public live-cam pages verified to return HTTP 200 (Dec 2026). Anything returning 403/404/timeouts was skipped. */
+export const CAMS: Record<string, string> = {
+  "hb-pier": "https://hbcams.com/",
+  "goldenwest": "https://hbcams.com/webcams-huntington-beach-north-of-pier/",
+  "hb-cliffs": "https://hbcams.com/webcams-huntington-beach-north-of-pier/",
+  "wedge": "https://www.livebeaches.com/webcams/wedge-surf-cam-newport-beach-surfline/",
+  "oceanside-pier": "https://www.livebeaches.com/webcams/oceanside-pier-beach-live-webcam-rooftop-view/",
+  "ocean-beach-sf": "https://www.surfoutlook.com/surfcam/sanfrancisco/ocean-beach"
+};
+
+/** Nearest CDIP MOP alongshore point (computed from MOP metadata; all within 2.5 km of the break). */
+export const CDIP_MOP: Record<string, string> = {
+  "south-beach-cc": "DN174", "moonstone": "HU708", "camel-rock": "HU712", "humboldt-jetty": "HU541", "shelter-cove": "HU029", "caspar": "M0562", "stinson": "MA122", "ocean-beach-sf": "SF029", "rockaway": "SM387", "linda-mar": "SM376", "montara": "SM339", "mavericks": "SM303", "waddell": "SC320", "four-mile": "SC204", "natural-bridges": "SC167", "mitchells-cove": "SC159", "steamer-lane": "SC149", "cowells": "SC149", "26th-ave": "SC127", "pleasure-point": "SC116", "the-hook": "SC113", "capitola": "SC111", "manresa": "SC046", "moss-landing": "MO895", "asilomar": "MO720", "carmel-beach": "MO645", "sand-dollar": "MO106", "cayucos-pier": "SL402", "morro-rock": "SL349", "hazards": "SL295", "avila": "SL144", "pismo-pier": "SL092", "oceano": "SL074", "surf-beach": "B1401", "jalama": "B1086", "el-capitan": "B0572", "coal-oil-point": "B0416", "campus-point": "B0382", "leadbetter": "B0231", "sandspit": "B0222", "hammonds": "B0168", "rincon": "B0001", "mondos": "VE564", "emma-wood": "VE489", "c-street": "VE464", "silver-strand": "VE307", "county-line": "VE020", "malibu": "L0903", "zuma": "L1062", "venice-breakwater": "L0677", "el-porto": "L0574", "manhattan-pier": "L0553", "hermosa-pier": "L0528", "redondo-breakwater": "L0507", "leo-carrillo": "L1180", "topanga": "L0809", "sunset-pch": "L0781", "torrance": "L0465", "seal-beach-pier": "OC643", "surfside": "OC620", "anderson-st": "OC615", "bolsa-chica": "OC572", "hb-cliffs": "OC544", "goldenwest": "OC529", "hb-pier": "OC514", "hsb-tower-4": "OC482", "river-jetty": "OC467", "54th-st": "OC453", "36th-st": "OC436", "blackies": "OC427", "18th-st": "OC422", "newport-point": "OC421", "wedge": "OC381", "corona-del-mar": "OC371", "crystal-cove": "OC316", "rockpile": "OC273", "thalia-st": "OC264", "brooks-st": "OC258", "salt-creek": "OC176", "strands": "OC164", "doheny": "OC131", "san-clemente-pier": "OC042", "t-street": "OC036", "lasuen": "OC024", "cottons": "OC010", "upper-trestles": "OC001", "lower-trestles": "D1203", "church": "D1195", "san-onofre": "D1178", "oceanside-harbor": "D0930", "oceanside-pier": "D0903", "tamarack": "D0843", "ponto": "D0769", "swamis": "D0708", "cardiff-reef": "D0679", "blacks": "D0540", "del-mar": "D0619", "la-jolla-shores": "D0504", "windansea": "D0457", "tourmaline": "D0416", "pacific-beach": "D0406", "ob-pier": "D0348", "sunset-cliffs": "D0319", "imperial-beach": "D0053",
+};
+
+for (const s of SPOTS) {
+  if (TIDE_WINDOWS[s.id]) s.tideRange = TIDE_WINDOWS[s.id];
+  if (CAMS[s.id]) s.camUrl = CAMS[s.id];
+  if (CDIP_MOP[s.id]) s.cdipMop = CDIP_MOP[s.id];
+}
 
 export const REGION_LABEL = Object.fromEntries(REGIONS.map((r) => [r.id, r.label])) as Record<RegionId, string>;

@@ -8,7 +8,12 @@ type LatLon = { lat: number; lon: number };
 const cToF = (c: number | null | undefined) => (c == null || Number.isNaN(c) ? null : Math.round((c * 9) / 5 + 32));
 const arr = <T>(x: T | T[]): T[] => (Array.isArray(x) ? x : [x]);
 
-export interface MarineHour { swellFt: number | null; swellPeriod: number | null; swellDir: number | null; waveFt: number | null; wavePeriod: number | null; waveDir: number | null; seaF: number | null; seaLevelFt: number | null }
+export interface MarineHour {
+  swellFt: number | null; swellPeriod: number | null; swellDir: number | null;
+  swell2Ft: number | null; swell2Period: number | null; swell2Dir: number | null;
+  chopFt: number | null; chopPeriod: number | null; chopDir: number | null;
+  waveFt: number | null; seaF: number | null; seaLevelFt: number | null;
+}
 export interface WindHour { windMph: number | null; gustMph: number | null; windDir: number | null; airF: number | null }
 export type HourMap<T> = Map<number, T>;
 
@@ -17,7 +22,13 @@ export async function fetchMarine(points: LatLon[]): Promise<HourMap<MarineHour>
   const u = new URL("https://marine-api.open-meteo.com/v1/marine");
   u.searchParams.set("latitude", points.map((p) => p.lat).join(","));
   u.searchParams.set("longitude", points.map((p) => p.lon).join(","));
-  u.searchParams.set("hourly", "wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period,swell_wave_direction,sea_surface_temperature,sea_level_height_msl");
+  // 12 variables, one batched request per ~25 locations: primary + secondary swell and wind chop are separated so a
+  // long-period groundswell hiding behind a short-period swell is never missed.
+  u.searchParams.set("hourly", [
+    "wave_height", "swell_wave_height", "swell_wave_period", "swell_wave_direction",
+    "secondary_swell_wave_height", "secondary_swell_wave_period", "secondary_swell_wave_direction",
+    "wind_wave_height", "wind_wave_period", "wind_wave_direction", "sea_surface_temperature", "sea_level_height_msl",
+  ].join(","));
   u.searchParams.set("timezone", TZ);
   u.searchParams.set("forecast_days", "7");
   u.searchParams.set("length_unit", "imperial");
@@ -28,7 +39,9 @@ export async function fetchMarine(points: LatLon[]): Promise<HourMap<MarineHour>
     h.time.forEach((t: string, i: number) => {
       m.set(localToEpoch(t), {
         swellFt: h.swell_wave_height?.[i] ?? null, swellPeriod: h.swell_wave_period?.[i] ?? null, swellDir: h.swell_wave_direction?.[i] ?? null,
-        waveFt: h.wave_height?.[i] ?? null, wavePeriod: h.wave_period?.[i] ?? null, waveDir: h.wave_direction?.[i] ?? null,
+        swell2Ft: h.secondary_swell_wave_height?.[i] ?? null, swell2Period: h.secondary_swell_wave_period?.[i] ?? null, swell2Dir: h.secondary_swell_wave_direction?.[i] ?? null,
+        chopFt: h.wind_wave_height?.[i] ?? null, chopPeriod: h.wind_wave_period?.[i] ?? null, chopDir: h.wind_wave_direction?.[i] ?? null,
+        waveFt: h.wave_height?.[i] ?? null,
         seaF: cToF(h.sea_surface_temperature?.[i]), seaLevelFt: h.sea_level_height_msl?.[i] ?? null,
       });
     });
