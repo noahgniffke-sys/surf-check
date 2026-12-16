@@ -1,4 +1,4 @@
-// Rasterises the Surf Check app icon (wave + sun on a deep-sea gradient) to PNGs for the PWA manifest and
+// Rasterises the California Surf Report app icon (wave + sun on a deep-sea gradient) to PNGs for the PWA manifest and
 // iOS home screen. Pure Node (zlib only), runs before `vite build` so the binary icons never live in git.
 import { deflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";

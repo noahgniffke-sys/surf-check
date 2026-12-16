@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Personal Orange County surf check: live conditions, board pick and go/caution/stay verdicts.",
+  "description": "California Surf Report: live California + Baja surf check: live conditions, board pick and go/caution/stay verdicts.",
   "scripts": {
     "dev": "vite",
     "dev:api": "tsx scripts/serve.ts --api-only",

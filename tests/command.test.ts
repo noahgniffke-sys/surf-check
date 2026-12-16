@@ -54,6 +54,13 @@ describe("chat commands", () => {
     expect(id("surf check")).toBe("mine"); expect(id("Surf Check!")).toBe("mine"); expect(id("surfcheck")).toBe("mine");
     expect(id("surf check all")).toBe("all"); expect(id("surf check everything")).toBe("all");
   });
+  it("surf report / california surf report work like surf check", () => {
+    expect(id("surf report")).toBe("mine"); expect(id("Surf Report!")).toBe("mine");
+    expect(id("california surf report")).toBe("mine"); expect(id("CA surf report")).toBe("mine");
+    expect(id("surf report all")).toBe("all"); expect(id("california surf report all")).toBe("all");
+    expect(id("surf report wedge")).toBe("wedge"); expect(id("california surf report lowers")).toBe("lower-trestles");
+    expect(id("surf report rincon")).toBe("rincon");
+  });
   it("original spots still fuzzy-match", () => {
     expect(id("surf check wedge")).toBe("wedge");
     expect(id("surf check the wedg")).toBe("wedge");

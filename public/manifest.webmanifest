@@ -1,7 +1,7 @@
 {
-  "name": "Surf Check · California + Baja",
-  "short_name": "Surf Check",
-  "description": "Live surf check for 130 California + Baja spots.",
+  "name": "California Surf Report",
+  "short_name": "CA Surf",
+  "description": "California Surf Report: live surf check for 130 California + Baja spots.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

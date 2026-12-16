@@ -1,6 +1,6 @@
-# Surf Check 🌊
+# California Surf Report 🌊
 
-Free, public, live surf check for **130 spots along the entire California + Baja California coast** – Crescent City to Cabo San Lucas – with a chat-style "surf check" box. No login: https://surf-check-jade.vercel.app
+Free, public, live surf check for **130 spots along the entire California + Baja California coast** – Crescent City to Cabo San Lucas – with a chat-style "surf report" box ("surf check" commands still work). No login: https://surf-check-jade.vercel.app
 
 | Region | Spots |
 | --- | --- |
@@ -18,7 +18,7 @@ Free, public, live surf check for **130 spots along the entire California + Baja
 
 Per spot: estimated surf height, **primary + secondary swell and wind chop** (the more energetic train drives the estimate), a **CDIP 10 m nearshore** reading (Scripps MOP model, 104 CA spots), wind relative to the beach, wind relative to the beach, tide, sea + air temp, a **Go / Caution / Stay home** verdict, a **thruster vs 6'2" groveler** pick, today's best windows, 48h wave + tide charts and a 7-day forecast. Newport Beach lifeguard hazard level and tower flags are attached to the Newport spots.
 
-Chat: `surf check` (my spots), `surf check all`, `surf check <spot>` with nicknames (`lowers`, `lane`, `pleasure point`, `obsf`, `rincon`, `c-street`, `windansea`, `k38`, `san miguel`, `scorpion bay`, `zippers`, `cerritos`…), regions and zones (`norcal`, `santa cruz`, `central coast`, `sb`, `ventura`, `socal`, `oc`, `san diego`, `baja`, `baja norte`, `baja sur`, `cabo`), `best right now`, `groveler spots`.
+Chat: `surf report` / `surf check` (my spots), `surf report all`, `surf check <spot>` – the prefixes `surf report`, `california surf report`, `surf check` and `check` all work – with nicknames (`lowers`, `lane`, `pleasure point`, `obsf`, `rincon`, `c-street`, `windansea`, `k38`, `san miguel`, `scorpion bay`, `zippers`, `cerritos`…), regions and zones (`norcal`, `santa cruz`, `central coast`, `sb`, `ventura`, `socal`, `oc`, `san diego`, `baja`, `baja norte`, `baja sur`, `cabo`), `best right now`, `groveler spots`.
 
 ### UI
 

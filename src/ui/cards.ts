@@ -47,7 +47,7 @@ export function lifeguardPanel(lg: LifeguardReport | null): string {
 }
 
 export function guidePanel(): string {
-  return `<div class="panel-head"><h2 class="h3">How to read Surf Check</h2><button class="icon-btn sm" data-action="guide" aria-label="Close guide">✕</button></div>
+  return `<div class="panel-head"><h2 class="h3">How to read California Surf Report</h2><button class="icon-btn sm" data-action="guide" aria-label="Close guide">✕</button></div>
   <div class="guide-grid">
     <div><h4>Verdict</h4><ul class="plain">
       <li>${badge("go", "Go")} Rideable size, decent wind, score 5.5+.</li>

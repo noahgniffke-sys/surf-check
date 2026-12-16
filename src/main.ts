@@ -61,10 +61,10 @@ const app = document.getElementById("app")!;
 app.innerHTML = `
   <a class="skip" href="#spot-search">Skip to spot list</a><a class="skip" href="#detail">Skip to spot details</a>
   <header class="topbar">
-    <div class="brand"><span class="logo" aria-hidden="true">🌊</span><div><h1>Surf Check</h1><p class="status" id="status" role="status">Loading live conditions…</p></div></div>
+    <div class="brand"><span class="logo" aria-hidden="true">🌊</span><div><h1>California Surf Report</h1><p class="status" id="status" role="status">Loading live conditions…</p></div></div>
     <div class="top-actions">
       <span id="lgpill"></span>
-      <button class="icon-btn" data-action="guide" aria-expanded="false" aria-controls="guidepanel" aria-label="How to read Surf Check" title="Guide">?</button>
+      <button class="icon-btn" data-action="guide" aria-expanded="false" aria-controls="guidepanel" aria-label="How to read California Surf Report" title="Guide">?</button>
       <button class="icon-btn units-btn" data-action="units" aria-pressed="false" aria-label="Units" title="Switch units">ft</button>
       <button class="icon-btn" data-action="theme" aria-pressed="false" aria-label="Dark mode">☾</button>
       <button class="icon-btn" data-action="refresh" aria-label="Refresh conditions now" title="Refresh now">↻</button>
@@ -72,11 +72,11 @@ app.innerHTML = `
   </header>
   <section id="lgpanel" class="panel lgpanel" hidden aria-label="Newport Beach lifeguard report"></section>
   <section id="guidepanel" class="panel guidepanel" hidden aria-label="Guide"></section>
-  <section class="chatbar" aria-label="Surf check chat">
+  <section class="chatbar" aria-label="Surf report chat">
     <form id="chat" autocomplete="off" role="search">
       <span class="chat-icon" aria-hidden="true">💬</span>
-      <label class="sr-only" for="q">Ask Surf Check</label>
-      <input id="q" type="text" placeholder='Ask: "surf check", "surf check rincon", "surf check baja sur", "best right now"…' />
+      <label class="sr-only" for="q">Ask California Surf Report</label>
+      <input id="q" type="text" placeholder='Ask: "surf report", "surf report rincon", "surf check baja sur", "best right now"…' />
       <button class="btn-primary" type="submit">Check</button>
     </form>
     <div class="chips" role="group" aria-label="Quick prompts">${QUICK_PROMPTS.map((q) => `<button class="chip" data-action="ask" data-q="${q}">${q}</button>`).join("")}</div>

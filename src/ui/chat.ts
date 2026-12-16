@@ -3,7 +3,7 @@ import { parseCommand } from "../lib/command";
 import { esc, fmtDeg, fmtRange, shortTime } from "../lib/format";
 import { badge, bestNow, BOARD, windPill } from "./cards";
 
-export const QUICK_PROMPTS = ["surf check", "surf check wedge", "surf check lowers", "best right now", "surf check norcal", "surf check baja", "groveler spots"];
+export const QUICK_PROMPTS = ["surf report", "surf report wedge", "surf check lowers", "best right now", "surf report norcal", "surf check baja", "groveler spots"];
 
 function spotRow(s: SpotSnapshot): string {
   const n = s.now;
@@ -27,15 +27,15 @@ export function answer(input: string, snap: Snapshot | null, favs: Set<string> =
   switch (cmd.kind) {
     case "mine": {
       const mine = snap.spots.filter((s) => favs.has(s.id));
-      if (!mine.length) return { title: "No favorites yet", html: `Star spots with ☆ to build your list, or try <code>surf check all</code>.` };
+      if (!mine.length) return { title: "No favorites yet", html: `Star spots with ☆ to build your list, or try <code>surf report all</code>.` };
       const lg = snap.lifeguard?.hazard && mine.some((s) => s.region === "newport") ? `<p class="small">🛟 Newport lifeguards: <b>${esc(snap.lifeguard.hazard)}</b></p>` : "";
-      return { title: `Surf check · ★ my ${mine.length} spots`, html: `${lg}${list(mine)}<p class="small muted">Try <code>surf check all</code> for all ${snap.spots.length} spots.</p>${stamp}` };
+      return { title: `Surf report · ★ my ${mine.length} spots`, html: `${lg}${list(mine)}<p class="small muted">Try <code>surf report all</code> for all ${snap.spots.length} spots.</p>${stamp}` };
     }
     case "all":
-      return { title: `Surf check · all ${snap.spots.length} spots (best first)`, html: `${list([...snap.spots].sort(byScore))}${stamp}` };
+      return { title: `Surf report · all ${snap.spots.length} spots (best first)`, html: `${list([...snap.spots].sort(byScore))}${stamp}` };
     case "group": {
       const g = snap.spots.filter((s) => cmd.ids.includes(s.id)).sort(byScore);
-      return { title: `Surf check · ${cmd.label}`, html: `${list(g)}${stamp}`, selectId: g[0]?.id };
+      return { title: `Surf report · ${cmd.label}`, html: `${list(g)}${stamp}`, selectId: g[0]?.id };
     }
     case "best": {
       const b = bestNow(snap);
@@ -53,11 +53,11 @@ export function answer(input: string, snap: Snapshot | null, favs: Set<string> =
     }
     case "spot": {
       const s = snap.spots.find((x) => x.id === cmd.spotId)!;
-      return { title: `Surf check · ${s.name}`, html: `${list([s])}<p class="small">${esc(s.verdict.reasons.slice(0, 3).join(" "))}</p>${stamp}`, selectId: s.id };
+      return { title: `Surf report · ${s.name}`, html: `${list([s])}<p class="small">${esc(s.verdict.reasons.slice(0, 3).join(" "))}</p>${stamp}`, selectId: s.id };
     }
     case "unknown-spot":
-      return { title: "Hmm, unknown spot", html: `I don't know "${esc(cmd.query)}". Try ${["wedge", "lowers", "blackies", "salt creek", "malibu", "swamis"].map((q) => `<button class="chip" data-action="ask" data-q="surf check ${q}">surf check ${q}</button>`).join(" ")}` };
+      return { title: "Hmm, unknown spot", html: `I don't know "${esc(cmd.query)}". Try ${["wedge", "lowers", "blackies", "salt creek", "malibu", "swamis"].map((q) => `<button class="chip" data-action="ask" data-q="surf report ${q}">surf report ${q}</button>`).join(" ")}` };
     default:
-      return { title: "How to use", html: `Type <code>surf check</code> for your starred spots, <code>surf check all</code>, <code>surf check lowers</code>, <code>surf check laguna</code>, <code>surf check south oc</code>, <code>best right now</code>, or <code>groveler spots</code>.` };
+      return { title: "How to use", html: `Type <code>surf report</code> (or <code>surf check</code>) for your starred spots, <code>surf check all</code>, <code>surf check lowers</code>, <code>surf check laguna</code>, <code>surf check south oc</code>, <code>best right now</code>, or <code>groveler spots</code>.` };
   }
 }

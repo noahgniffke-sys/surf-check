@@ -67,7 +67,7 @@ export function spotMatchesQuery(s: SpotRef & { regionLabel?: string }, query: s
 export function parseCommand(input: string, spots: SpotRef[]): Command {
   const n = normalize(input);
   if (!n || n === "help" || n === "?") return { kind: "help" };
-  const m = n.match(/^(?:surf ?check|check|surf|sc)\b ?(.*)$/);
+  const m = n.match(/^(?:(?:ca |california )?surf ?reports?|surf ?check|check|surf|sc)\b ?(.*)$/);
   const rest = (m ? m[1] : n).trim().replace(/ spots?$/, (x) => (/(grovel|thruster|fish)/.test(n) ? x : ""));
   if (m && !rest) return { kind: "mine" };
   if (/^(my|mine|my spots|favorites|favourites|favs?|starred)$/.test(rest)) return { kind: "mine" };
