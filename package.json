@@ -1,0 +1,25 @@
+{
+  "name": "surf-check",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Personal Orange County surf check: live conditions, board pick and go/caution/stay verdicts.",
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "tsx scripts/serve.ts --api-only",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite build && tsx scripts/serve.ts",
+    "test": "vitest run",
+    "check:api": "tsx scripts/check-api.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0",
+    "tsx": "^4.19.0",
+    "@types/node": "^22.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

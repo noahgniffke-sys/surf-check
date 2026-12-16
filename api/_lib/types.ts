@@ -1,0 +1,88 @@
+// Shared data contract between the API (server) and the UI (client / future native app).
+export type WindCategory = "offshore" | "cross-shore" | "onshore";
+export type VerdictLevel = "go" | "caution" | "stay";
+export type BoardPick = "thruster" | "groveler";
+
+export interface TideEvent { t: number; ft: number; type: "H" | "L" }
+
+export interface HourPoint {
+  t: number;              // epoch ms (start of hour)
+  surfFt: number;         // estimated breaking face height at the spot
+  surfLo: number;
+  surfHi: number;
+  waveFt: number | null;  // combined significant wave height (model)
+  swellFt: number | null; // primary swell height (model)
+  swellPeriod: number | null;
+  swellDir: number | null; // degrees, direction swell comes FROM
+  windMph: number | null;
+  gustMph: number | null;
+  windDir: number | null;  // degrees, direction wind comes FROM
+  windCat: WindCategory | null;
+  windDetail: string | null;
+  airF: number | null;
+  seaF: number | null;
+  tideFt: number | null;
+  score: number;           // 0-10 surfability
+  daylight: boolean;
+}
+
+export interface SurfWindow { start: number; end: number; score: number; surf: string; wind: string; past: boolean }
+
+export interface DayForecast {
+  date: string; label: string;
+  surfLo: number; surfHi: number;
+  swellPeriod: number | null; swellDir: number | null;
+  bestScore: number; bestHour: number | null;
+  amWindMph: number | null; amWindDir: number | null; amWindCat: WindCategory | null;
+  tides: TideEvent[];
+  level: VerdictLevel; board: BoardPick;
+  airHiF: number | null; seaF: number | null;
+}
+
+export interface TowerNote { name: string; override: string | null; isClosed: boolean; stingrays: number; jellyfish: number; rescues: number }
+
+export interface LifeguardReport {
+  ok: boolean; fetchedAt: number; agency: string;
+  hazard: string | null;
+  bulletins: { title: string; message: string; urgency: string | null; createdAt: string | null }[];
+  towers: TowerNote[];
+  flaggedTowers: TowerNote[];
+  notes: string[];
+  phone: string | null;
+  sourceUrls: string[];
+  error?: string;
+}
+
+export interface BuoyObs { id: string; name: string; t: number; waveFt: number | null; periodS: number | null; dir: number | null; waterF: number | null }
+
+export interface Verdict { level: VerdictLevel; label: string; reasons: string[] }
+export interface BoardRec { pick: BoardPick; label: string; reason: string }
+
+export interface SpotSnapshot {
+  id: string; name: string; shortName: string; area: string;
+  lat: number; lon: number; facing: number; aliases: string[];
+  tideStation: string;
+  now: HourPoint | null;
+  tideRising: boolean | null;
+  nextTides: TideEvent[];
+  todayTides: TideEvent[];
+  verdict: Verdict;
+  board: BoardRec;
+  hours: HourPoint[];      // today 00:00 local -> +48h
+  windows: SurfWindow[];   // top 3 for today
+  daily: DayForecast[];    // up to 7 days
+  lifeguard: { agency: string; hazard: string | null; towers: TowerNote[] } | null;
+  notes: string[];
+}
+
+export interface SourceStatus { id: string; name: string; ok: boolean; detail: string }
+
+export interface Snapshot {
+  generatedAt: number;
+  timezone: string;
+  sun: { sunrise: number; sunset: number };
+  spots: SpotSnapshot[];
+  buoy: BuoyObs | null;
+  lifeguard: LifeguardReport | null;
+  sources: SourceStatus[];
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Surf Check OC",
+  "short_name": "Surf Check",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06141f",
+  "theme_color": "#06141f",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
