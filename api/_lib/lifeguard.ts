@@ -8,6 +8,12 @@ import type { LifeguardReport, TowerNote } from "./types.js";
 export const CITY_SURF_REPORT_URL = "https://www.newportbeachca.gov/government/departments/fire-department/marine-operations-division/surf-report";
 export const WATCHTOWER_GRAPHQL = "https://api-yourwatchtower.graphcdn.app/";
 export const NEWPORT_AGENCY_ID = "ckzprwps0020915mkrxsgwexs";
+// Last-known content of the city page, used when the page can't be fetched from the server.
+export const CITY_FALLBACK_PHONE = "949-644-3171";
+export const CITY_FALLBACK_NOTES = [
+  "Recorded Surf & Weather Report: 949-644-3171 (city page unreachable – last known info).",
+  "The Surf Report is updated twice daily at 7:30 a.m. and 2 p.m.",
+];
 export const SAFE_BEACH_DAY_URL = "https://safebeachday.com/county/newportbeach/";
 
 const QUERY = `query ReadDashboardData($agencyId: ID, $towerIds: [ID!]) {
@@ -65,7 +71,13 @@ export async function fetchLifeguard(): Promise<LifeguardReport> {
   };
   const errors: string[] = [];
   const [city, wt] = await Promise.allSettled([
-    getText(CITY_SURF_REPORT_URL, { timeoutMs: 12000, headers: { Accept: "text/html" } }),
+    getText(CITY_SURF_REPORT_URL, {
+      timeoutMs: 12000,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 surf-check/1.0",
+        Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9",
+      },
+    }),
     getText(WATCHTOWER_GRAPHQL, {
       method: "POST", timeoutMs: 12000,
       headers: { "Content-Type": "application/json", Origin: "https://safebeachday.com", Referer: SAFE_BEACH_DAY_URL },
@@ -75,7 +87,11 @@ export async function fetchLifeguard(): Promise<LifeguardReport> {
   if (city.status === "fulfilled") {
     const { notes, phone } = parseCityReport(city.value);
     report.notes = notes; report.phone = phone;
-  } else errors.push("city page: " + (city.reason as Error).message);
+  } else {
+    errors.push("city page: " + (city.reason as Error).message);
+    report.notes = [...CITY_FALLBACK_NOTES];
+    report.phone = CITY_FALLBACK_PHONE;
+  }
 
   if (wt.status === "fulfilled") {
     try {
