@@ -1,5 +1,5 @@
 // Chat-style command parsing + fuzzy spot matching. Pure, UI-agnostic.
-import { REGIONS } from "../../api/_lib/spots";
+import { REGIONS, ZONES } from "../../api/_lib/spots";
 
 export interface SpotRef { id: string; name: string; shortName: string; aliases: string[]; area?: string; region?: string }
 export type Command =
@@ -59,7 +59,9 @@ export function spotMatchesQuery(s: SpotRef & { regionLabel?: string }, query: s
   const q = normalize(query);
   if (!q) return true;
   const hay = normalize([s.name, s.shortName, s.area ?? "", s.regionLabel ?? "", ...s.aliases].join(" | "));
-  return q.split(" ").every((w) => hay.includes(w));
+  if (hay.includes(q)) return true;
+  const tokens = hay.split(" ");
+  return q.split(" ").every((w) => tokens.some((t) => t.startsWith(w)));
 }
 
 export function parseCommand(input: string, spots: SpotRef[]): Command {
@@ -75,6 +77,8 @@ export function parseCommand(input: string, spots: SpotRef[]): Command {
   if (/thruster|shortboard|short board|3 fin|three fin|tri fin/.test(rest)) return { kind: "board", board: "thruster" };
   const region = REGIONS.find((r) => r.aliases.includes(rest) || normalize(r.label) === rest);
   if (region) return { kind: "group", label: region.label, ids: spots.filter((s) => s.region === region.id).map((s) => s.id) };
+  const zone = ZONES.find((z) => z.aliases.includes(rest));
+  if (zone) return { kind: "group", label: zone.label, ids: spots.filter((s) => s.region && (zone.regions as string[]).includes(s.region)).map((s) => s.id) };
   const hit = matchSpot(rest, spots);
   if (hit && hit.score === 1) return { kind: "spot", spotId: hit.spot.id, query: rest };
   const city = spots.filter((s) => s.area && (normalize(s.area) === rest || normalize(s.area).startsWith(rest + " ")));

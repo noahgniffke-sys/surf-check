@@ -1,10 +1,10 @@
 import "./styles.css";
 import type { Snapshot, SpotSnapshot } from "../api/_lib/types";
 import { DEFAULT_FAVORITES } from "../api/_lib/spots";
-import { fetchSnapshot } from "./lib/api";
+import { fetchSnapshot, fetchSpot } from "./lib/api";
 import { spotMatchesQuery } from "./lib/command";
 import { esc, HOUR, shortTime } from "./lib/format";
-import { bestNow, filterBar, guidePanel, highlights, lifeguardPanel, lifeguardPill, spotCard } from "./ui/cards";
+import { bestNow, filterBar, inRegion, guidePanel, highlights, lifeguardPanel, lifeguardPill, spotCard } from "./ui/cards";
 import { answer, QUICK_PROMPTS } from "./ui/chat";
 import { bindChartTooltips } from "./ui/charts";
 import { detailPanel, readout, type Tab } from "./ui/detail";
@@ -63,7 +63,7 @@ app.innerHTML = `
     <form id="chat" autocomplete="off" role="search">
       <span class="chat-icon" aria-hidden="true">💬</span>
       <label class="sr-only" for="q">Ask Surf Check</label>
-      <input id="q" type="text" placeholder='Ask: "surf check", "surf check lowers", "best right now"…' />
+      <input id="q" type="text" placeholder='Ask: "surf check", "surf check rincon", "surf check baja sur", "best right now"…' />
       <button class="btn-primary" type="submit">Check</button>
     </form>
     <div class="chips" role="group" aria-label="Quick prompts">${QUICK_PROMPTS.map((q) => `<button class="chip" data-action="ask" data-q="${q}">${q}</button>`).join("")}</div>
@@ -75,7 +75,7 @@ app.innerHTML = `
       <div class="filters" id="filters"></div>
       <div class="searchrow">
         <label class="sr-only" for="spot-search">Filter spots</label>
-        <input id="spot-search" type="search" placeholder="Filter spots: trestles, laguna, pier…" autocomplete="off" />
+        <input id="spot-search" type="search" placeholder="Filter 130 spots: lowers, rincon, steamer lane, k-38, scorpion bay…" autocomplete="off" />
         <span id="count" class="fcount small" aria-live="polite"></span>
       </div>
       <div class="cards" id="cards"><div class="skeleton tall"></div><div class="skeleton tall"></div></div>
@@ -86,13 +86,38 @@ app.innerHTML = `
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>`;
 
 const $ = (id: string) => document.getElementById(id)!;
-const dayStart = () => state.snap?.spots[0]?.hours[0]?.t ?? Date.now();
+const dayStart = () => state.snap?.dayStart ?? Date.now();
+
+// ----- per-spot detail (48h curves + 7-day) is fetched on demand and cached per snapshot -----
+const fullCache = new Map<string, SpotSnapshot>();
+const fullErr = new Map<string, string>();
+const pending = new Set<string>();
+let fullGen = 0;
+function hydrate() {
+  if (!state.snap) return;
+  if (fullGen !== state.snap.generatedAt) { fullCache.clear(); fullErr.clear(); fullGen = state.snap.generatedAt; }
+  state.snap.spots = state.snap.spots.map((s) => fullCache.get(s.id) ?? s);
+}
+async function ensureFull(id: string) {
+  if (!state.snap || pending.has(id) || fullCache.has(id)) return;
+  pending.add(id); fullErr.delete(id);
+  const gen = fullGen;
+  try {
+    const r = await fetchSpot(id);
+    if (gen !== fullGen || !state.snap) return;
+    fullCache.set(id, r.spot);
+    const i = state.snap.spots.findIndex((s) => s.id === id);
+    if (i >= 0) state.snap.spots[i] = r.spot;
+  } catch (e) { fullErr.set(id, (e as Error).message); }
+  finally { pending.delete(id); }
+  if (state.selected === id) renderDetail();
+}
 const current = (): SpotSnapshot | null => state.snap?.spots.find((s) => s.id === state.selected) ?? null;
 
 function visibleSpots(): SpotSnapshot[] {
   if (!state.snap) return [];
   let list = state.snap.spots.filter((s) =>
-    (state.region === "all" || (state.region === "fav" ? state.favs.has(s.id) : s.region === state.region)) &&
+    inRegion(s, state.region, state.favs) &&
     (state.board === "all" || s.board.pick === state.board) &&
     spotMatchesQuery(s, state.query));
   const windRank = (s: SpotSnapshot) => {
@@ -145,6 +170,15 @@ function renderList() {
 
 function renderDetail() {
   const s = current(); if (!s || !state.snap) { $("detail").innerHTML = ""; return; }
+  if (!s.full) {
+    const err = fullErr.get(s.id);
+    $("detail").innerHTML = `<div class="detail-card" aria-busy="${!err}"><p class="eyebrow">${esc(s.regionLabel)} · ${esc(s.area)}</p><h2 id="detail-title" tabindex="-1">${esc(s.name)}</h2>${err
+      ? `<p class="muted">Couldn't load the forecast (${esc(err)}). <button class="link-btn" data-action="select" data-id="${s.id}">Try again</button></p>`
+      : `<p class="muted small">Loading 48h curves and 7-day forecast…</p><div class="skeleton tall"></div><div class="skeleton tall"></div>`}</div>`;
+    placeDetail();
+    if (!err) ensureFull(s.id);
+    return;
+  }
   $("detail").innerHTML = detailPanel(s, state.snap, dayStart(), { ...state, fav: state.favs.has(s.id) });
   placeDetail();
 }
@@ -204,6 +238,7 @@ async function load(fresh = false) {
   state.loading = true; renderStatus();
   try {
     state.snap = await fetchSnapshot(fresh);
+    hydrate();
     state.lastFetch = Date.now();
     state.error = null;
     if (!state.selected || !state.snap.spots.some((s) => s.id === state.selected))
@@ -231,7 +266,7 @@ document.addEventListener("click", (e) => {
   if (!el) return;
   const a = el.dataset.action!, v = el.dataset.v ?? "";
   switch (a) {
-    case "select": select(el.dataset.id!); break;
+    case "select": fullErr.delete(el.dataset.id!); select(el.dataset.id!); break;
     case "window": state.tab = "overview"; select(el.dataset.id!, { scrub: Number(el.dataset.t) }); break;
     case "region": state.region = v; renderList(); break;
     case "board": state.board = v; renderList(); break;
@@ -288,6 +323,16 @@ document.addEventListener("pointerout", (e) => {
   if (track && !track.contains(e.relatedTarget as Node) && state.preview != null) { state.preview = null; renderScrub(); }
 });
 $("chat").addEventListener("submit", (e) => { e.preventDefault(); ask(($("q") as HTMLInputElement).value); });
+document.addEventListener("change", (e) => {
+  const el = e.target as HTMLSelectElement;
+  if (el.id === "region-select") { state.region = el.value || "all"; renderList(); document.getElementById("region-select")?.focus(); }
+});
+// Warm the detail cache when a mouse hovers a card (cheap: CDN-cached per spot).
+document.addEventListener("pointerover", (e) => {
+  if ((e as PointerEvent).pointerType !== "mouse") return;
+  const card = (e.target as Element).closest<HTMLElement>(".spot[data-id]");
+  if (card) { const id = card.dataset.id!; clearTimeout((ensureFull as any).t); (ensureFull as any).t = setTimeout(() => ensureFull(id), 150); }
+});
 $("spot-search").addEventListener("input", (e) => { state.query = (e.target as HTMLInputElement).value; renderList(); });
 window.addEventListener("hashchange", () => { const id = decodeURIComponent(location.hash.slice(1)); if (id && id !== state.selected && state.snap?.spots.some((s) => s.id === id)) select(id); });
 bindChartTooltips(document.body);

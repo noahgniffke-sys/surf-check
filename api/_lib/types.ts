@@ -1,4 +1,5 @@
 // Shared data contract between the API (server) and the UI (client / future native app).
+export type RegionId = "norcal" | "santa-cruz" | "central" | "sb-ventura" | "la" | "north-oc" | "newport" | "south-oc" | "sd" | "baja-norte" | "baja-sur";
 export type WindCategory = "offshore" | "cross-shore" | "onshore";
 export type VerdictLevel = "go" | "caution" | "stay";
 export type BoardPick = "thruster" | "groveler";
@@ -60,7 +61,7 @@ export interface BoardRec { pick: BoardPick; label: string; reason: string }
 
 export interface SpotSnapshot {
   id: string; name: string; shortName: string; area: string;
-  region: "newport" | "north-oc" | "south-oc" | "la" | "north-sd"; regionLabel: string;
+  region: RegionId; regionLabel: string;
   lat: number; lon: number; facing: number; aliases: string[];
   tideStation: string; tideStationName: string;
   now: HourPoint | null;
@@ -69,6 +70,12 @@ export interface SpotSnapshot {
   todayTides: TideEvent[];
   verdict: Verdict;
   board: BoardRec;
+  /** false in the lean /api/conditions list: hours + daily are empty until /api/spot?id= is fetched. */
+  full: boolean;
+  /** Today's 24 hourly scores from local midnight: [score, daylight 1/0]. Always present (drives the card bar). */
+  strip: [number, number][];
+  /** Best remaining daylight window today (null when the day is done). */
+  rest: SurfWindow | null;
   hours: HourPoint[];      // today 00:00 local -> +48h
   windows: SurfWindow[];   // top 3 for today
   daily: DayForecast[];    // up to 7 days
@@ -81,6 +88,8 @@ export interface SourceStatus { id: string; name: string; ok: boolean; detail: s
 export interface Snapshot {
   generatedAt: number;
   timezone: string;
+  /** Local midnight (epoch ms) of the snapshot's day. */
+  dayStart: number;
   sun: { sunrise: number; sunset: number };
   spots: SpotSnapshot[];
   buoy: BuoyObs | null;

@@ -3,7 +3,7 @@ import { parseCommand } from "../lib/command";
 import { esc, fmtDeg, fmtRange, shortTime } from "../lib/format";
 import { badge, bestNow, BOARD, windPill } from "./cards";
 
-export const QUICK_PROMPTS = ["surf check", "surf check wedge", "surf check lowers", "best right now", "groveler spots", "surf check south oc"];
+export const QUICK_PROMPTS = ["surf check", "surf check wedge", "surf check lowers", "best right now", "surf check norcal", "surf check baja", "groveler spots"];
 
 function spotRow(s: SpotSnapshot): string {
   const n = s.now;

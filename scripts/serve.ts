@@ -4,10 +4,11 @@ import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import * as conditions from "../api/conditions.js";
 import * as lifeguard from "../api/lifeguard.js";
+import * as spot from "../api/spot.js";
 
 const apiOnly = process.argv.includes("--api-only");
 const port = Number(process.env.PORT ?? (apiOnly ? 3001 : 4173));
-const routes: Record<string, (r: Request) => Promise<Response>> = { "/api/conditions": conditions.GET, "/api/lifeguard": () => lifeguard.GET() };
+const routes: Record<string, (r: Request) => Promise<Response>> = { "/api/conditions": conditions.GET, "/api/lifeguard": () => lifeguard.GET(), "/api/spot": spot.GET };
 const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
 createServer(async (req, res) => {

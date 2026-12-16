@@ -132,6 +132,14 @@ button.hl:hover { transform: translateY(-2px); border-color: var(--accent); }
 .cards { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .empty { background: var(--card); border-radius: var(--radius); padding: 24px; text-align: center; color: var(--muted); }
 
+.zones .fpill { padding: 6px 10px; }
+.rselect { position: relative; display: inline-flex; align-items: center; }
+.rselect select { appearance: none; -webkit-appearance: none; min-height: 40px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 34px 6px 14px; font: 500 13px var(--font); cursor: pointer; max-width: 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%237891a3' stroke-width='2'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+.rselect select:hover { border-color: var(--accent); }
+.rselect.on select { background-color: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.rselect select:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
 /* ---------- spot cards ---------- */
 .spot { position: relative; background: var(--card); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); display: grid; gap: 10px; transition: transform .12s, border-color .12s, box-shadow .12s; scroll-margin-top: 10px; }
 .spot:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }

@@ -1,20 +1,31 @@
 // Orchestrates all sources into one Snapshot (the API's single response shape).
-import { REGION_LABEL, SPOTS, TIDE_STATIONS, type SpotConfig } from "./spots.js";
+import { MODEL_TIDE, REGION_LABEL, SPOTS, TIDE_STATIONS, tideLabel, type SpotConfig } from "./spots.js";
+import { compass } from "./geo.js";
 import { fetchBuoy, fetchMarine, fetchNwsWind, fetchOpenMeteoWind, fetchTides, type HourMap, type MarineHour, type WindHour } from "./sources.js";
 import { fetchLifeguard } from "./lifeguard.js";
 import { boardFor, classifyWind, estimateSurf, levelFromScore, pickWindows, scoreHour, tideAt, verdictFor } from "./scoring.js";
 import { sunTimes } from "./sun.js";
 import { DAY, HOUR, localDateKey, localHour, localToEpoch, startOfLocalDay, TZ } from "./time.js";
-import type { BuoyObs, DayForecast, HourPoint, LifeguardReport, Snapshot, SourceStatus, SpotSnapshot, TideEvent, WindCategory } from "./types.js";
+import type { BuoyObs, DayForecast, HourPoint, LifeguardReport, Snapshot, SourceStatus, SpotSnapshot, SurfWindow, TideEvent, WindCategory } from "./types.js";
 
 const msg = (r: PromiseSettledResult<unknown>) => (r.status === "rejected" ? String((r.reason as Error)?.message ?? r.reason) : "ok");
 const round1 = (n: number | null | undefined) => (n == null ? null : Math.round(n * 10) / 10);
 
 let memo: { at: number; snap: Snapshot } | null = null;
 let inflight: Promise<Snapshot> | null = null;
-const MEMO_MS = 10 * 60_000;
+// Upstream refresh at most every 20 min per instance (~72/day x 84 locations ≈ 6k Open-Meteo calls/day max, free tier is 10k).
+const MEMO_MS = 20 * 60_000;
+let leanMemo: { at: number; snap: Snapshot } | null = null;
 
-const MIN_FORCE_MS = 5 * 60_000; // "fresh" can't hammer upstream APIs
+/** List view: everything except the per-hour curves and 7-day forecast (fetched per spot via /api/spot). */
+export function leanSnapshot(snap: Snapshot): Snapshot {
+  if (leanMemo?.at === snap.generatedAt) return leanMemo.snap;
+  const lean = { ...snap, spots: snap.spots.map((s) => ({ ...s, full: false, hours: [], daily: [] })) };
+  leanMemo = { at: snap.generatedAt, snap: lean };
+  return lean;
+}
+
+const MIN_FORCE_MS = MEMO_MS; // "fresh" can't hammer upstream APIs
 
 export async function getSnapshot(force = false): Promise<Snapshot> {
   if (memo && Date.now() - memo.at < (force ? MIN_FORCE_MS : MEMO_MS)) return memo.snap;
@@ -23,15 +34,41 @@ export async function getSnapshot(force = false): Promise<Snapshot> {
   return inflight;
 }
 
-/** Group spots that share a model grid cell so each upstream location is requested once. */
-function gridGroups(step: number): { points: { lat: number; lon: number }[]; index: number[] } {
-  const keys = new Map<string, number>(), points: { lat: number; lon: number }[] = [];
-  const index = SPOTS.map((s) => {
-    const k = `${Math.round(s.lat / step)}:${Math.round(s.lon / step)}`;
-    if (!keys.has(k)) { keys.set(k, points.length); points.push({ lat: s.lat, lon: s.lon }); }
-    return keys.get(k)!;
+/**
+ * Cluster nearby spots onto shared coastal grid points (greedy, ~radius degrees) so each upstream
+ * location is requested once: 130 spots -> a few dozen Open-Meteo locations per refresh.
+ */
+function clusterGroups(radius: number): { points: { lat: number; lon: number }[]; index: number[] } {
+  const clusters: { seedLat: number; seedLon: number; members: number[] }[] = [];
+  const index: number[] = new Array(SPOTS.length);
+  SPOTS.forEach((s, i) => {
+    const k = Math.cos((s.lat * Math.PI) / 180);
+    let ci = clusters.findIndex((c) => Math.hypot(c.seedLat - s.lat, (c.seedLon - s.lon) * k) <= radius);
+    if (ci < 0) { ci = clusters.length; clusters.push({ seedLat: s.lat, seedLon: s.lon, members: [] }); }
+    clusters[ci].members.push(i); index[i] = ci;
   });
+  const points = clusters.map((c) => ({
+    lat: Math.round((c.members.reduce((a, i) => a + SPOTS[i].lat, 0) / c.members.length) * 1e4) / 1e4,
+    lon: Math.round((c.members.reduce((a, i) => a + SPOTS[i].lon, 0) / c.members.length) * 1e4) / 1e4,
+  }));
   return { points, index };
+}
+
+/** Modeled high/low tides from hourly sea level (local extrema, parabolic refinement). */
+function modelTides(marine: HourMap<MarineHour> | null | undefined): TideEvent[] {
+  if (!marine) return [];
+  const pts = [...marine.entries()].filter(([, m]) => m.seaLevelFt != null).map(([t, m]) => ({ t, v: m.seaLevelFt! })).sort((a, b) => a.t - b.t);
+  const out: TideEvent[] = [];
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const a = pts[i - 1].v, b = pts[i].v, c = pts[i + 1].v;
+    const isMax = b >= a && b > c, isMin = b <= a && b < c;
+    if (!isMax && !isMin) continue;
+    const den = a - 2 * b + c;
+    const off = den !== 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / den)) : 0;
+    const v = b - 0.25 * (a - c) * off;
+    out.push({ t: Math.round(pts[i].t + off * HOUR), ft: Math.round(v * 100) / 100, type: isMax ? "H" : "L" });
+  }
+  return out;
 }
 
 /** Split a multi-location request into parallel chunks (keeps URLs and responses small). */
@@ -41,12 +78,13 @@ async function chunked<T>(points: { lat: number; lon: number }[], size: number, 
   return (await Promise.all(parts.map(fn))).flat();
 }
 
-export const MARINE_GRID = gridGroups(0.03);
-export const WIND_GRID = gridGroups(0.05);
+// ~0.15° (~15 km) marine clusters, ~0.25° wind clusters: 130 spots -> 49 + 35 locations (2 + 2 requests).
+export const MARINE_GRID = clusterGroups(0.15);
+export const WIND_GRID = clusterGroups(0.25);
 
 export async function buildSnapshot(now = Date.now()): Promise<Snapshot> {
   const sources: SourceStatus[] = [];
-  const stations = [...new Set(SPOTS.map((s) => s.tideStation))];
+  const stations = [...new Set(SPOTS.map((s) => s.tideStation))].filter((s) => s !== MODEL_TIDE);
 
   const [marineR, omWindR, lgR, buoyR, buoy2R, ...tideRs] = await Promise.allSettled([
     chunked(MARINE_GRID.points, 25, fetchMarine).then((cells) => MARINE_GRID.index.map((i) => cells[i])),
@@ -77,7 +115,7 @@ export async function buildSnapshot(now = Date.now()): Promise<Snapshot> {
 
   const tidesByStation = new Map<string, TideEvent[]>();
   stations.forEach((st, i) => { const r = tideRs[i]; if (r.status === "fulfilled") tidesByStation.set(st, r.value as TideEvent[]); });
-  sources.push({ id: "noaa-tides", name: `NOAA CO-OPS tides (${stations.map((s) => `${TIDE_STATIONS[s] ?? s} ${s}`).join(", ")})`, ok: tidesByStation.size > 0, detail: tideRs.map(msg).join(" / ") });
+  sources.push({ id: "noaa-tides", name: `NOAA CO-OPS tides (${stations.length} stations: ${stations.map((s) => TIDE_STATIONS[s] ?? s).join(", ")}) + modeled sea level for Baja Sur`, ok: tidesByStation.size > 0, detail: tideRs.map(msg).join(" / ") });
 
   const buoy: BuoyObs | null = buoyR.status === "fulfilled" ? buoyR.value : buoy2R.status === "fulfilled" ? buoy2R.value : null;
   sources.push({ id: "ndbc", name: "NDBC buoys 46253 / 46222 (observed swell, water temp)", ok: !!buoy, detail: `${msg(buoyR)} / ${msg(buoy2R)}` });
@@ -87,25 +125,25 @@ export async function buildSnapshot(now = Date.now()): Promise<Snapshot> {
   sources.push({ id: "surfline", name: "Surfline", ok: false, detail: "Not used: unofficial kbyg endpoints are bot-protected (HTTP 403) and Surfline has no public API." });
 
   const dayStart = startOfLocalDay(now);
-  const midLat = SPOTS[0].lat, midLon = SPOTS[0].lon;
-  const sunByDay = new Map<string, { sunrise: number; sunset: number }>();
-  const sunFor = (t: number) => {
-    const k = localDateKey(t);
-    let s = sunByDay.get(k);
-    if (!s) { s = sunTimes(localToEpoch(k + "T12:00"), midLat, midLon); sunByDay.set(k, s); }
+  const sunByKey = new Map<string, { sunrise: number; sunset: number }>();
+  const sunAt = (lat: number, lon: number) => (t: number) => {
+    const day = localDateKey(t), k = `${day}|${Math.round(lat)}|${Math.round(lon)}`;
+    let s = sunByKey.get(k);
+    if (!s) { s = sunTimes(localToEpoch(day + "T12:00"), lat, lon); sunByKey.set(k, s); }
     return s;
   };
 
   const spots = SPOTS.map((spot, i) => buildSpot(spot, {
-    now, dayStart, sunFor,
+    now, dayStart, sunFor: sunAt(spot.lat, spot.lon),
     marine: marineR.status === "fulfilled" ? marineR.value[i] : null,
     wind: windBySpot?.[i] ?? null,
     current: currentBySpot[i],
-    tides: tidesByStation.get(spot.tideStation) ?? [],
+    tides: spot.tideStation === MODEL_TIDE ? modelTides(marineR.status === "fulfilled" ? marineR.value[i] : null) : tidesByStation.get(spot.tideStation) ?? [],
     buoy, lifeguard,
   }));
 
-  return { generatedAt: now, timezone: TZ, sun: sunFor(now), spots, buoy, lifeguard, sources };
+  const home = SPOTS.find((s) => s.id === "wedge") ?? SPOTS[0];
+  return { generatedAt: now, timezone: TZ, dayStart, sun: sunAt(home.lat, home.lon)(now), spots, buoy, lifeguard, sources };
 }
 
 interface Ctx {
@@ -164,6 +202,14 @@ function buildSpot(spot: SpotConfig, ctx: Ctx): SpotSnapshot {
   const todayKey = localDateKey(now);
   const todayHours = allHours.filter((h) => localDateKey(h.t) === todayKey);
   const windows = pickWindows(todayHours, now, 3);
+  const strip: [number, number][] = [];
+  for (let k = 0; k < 24; k++) { const h = allHours.find((x) => x.t === dayStart + k * HOUR); strip.push(h ? [h.score, h.daylight ? 1 : 0] : [0, 0]); }
+  const left = todayHours.filter((h) => h.t >= nowHourT && h.daylight);
+  let rest: SurfWindow | null = pickWindows(left, now, 1)[0] ?? null;
+  if (!rest && left.length) {
+    const h = [...left].sort((a, b) => b.score - a.score)[0];
+    rest = { start: h.t, end: h.t + HOUR, score: h.score, surf: `${h.surfLo}–${h.surfHi} ft`, wind: h.windMph != null ? `${h.windMph} mph ${compass(h.windDir)} ${h.windDetail ?? ""}`.trim() : "wind n/a", past: false };
+  }
 
   const futureTides = ctx.tides.filter((e) => e.t > now);
   const prevTide = [...ctx.tides].reverse().find((e) => e.t <= now);
@@ -200,11 +246,11 @@ function buildSpot(spot: SpotConfig, ctx: Ctx): SpotSnapshot {
   if (!ctx.marine) notes.push("Wave model unavailable – sizes may be missing.");
   return {
     id: spot.id, name: spot.name, shortName: spot.shortName, area: spot.area, region: spot.region, regionLabel: REGION_LABEL[spot.region],
-    lat: spot.lat, lon: spot.lon, facing: spot.facing, aliases: spot.aliases, tideStation: spot.tideStation, tideStationName: TIDE_STATIONS[spot.tideStation] ?? spot.tideStation,
+    lat: spot.lat, lon: spot.lon, facing: spot.facing, aliases: spot.aliases, tideStation: spot.tideStation, tideStationName: tideLabel(spot.tideStation, spot.region),
     now: nowPoint, tideRising,
     nextTides: futureTides.slice(0, 2),
     todayTides: ctx.tides.filter((e) => localDateKey(e.t) === todayKey),
-    verdict, board,
+    verdict, board, full: true, strip, rest,
     hours: allHours.filter((h) => h.t >= dayStart && h.t < dayStart + 2 * DAY),
     windows, daily, lifeguard, notes,
   };

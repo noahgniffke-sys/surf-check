@@ -1,7 +1,6 @@
 // Overview pieces: lifeguard pill/panel, guide, highlight tiles, filter bar and compact spot cards.
 import type { BoardPick, HourPoint, LifeguardReport, Snapshot, SpotSnapshot, SurfWindow, VerdictLevel } from "../../api/_lib/types";
-import { REGIONS } from "../../api/_lib/spots";
-import { pickWindows } from "../../api/_lib/scoring";
+import { REGIONS, ZONES } from "../../api/_lib/spots";
 import { compass, esc, fmtDeg, fmtRange, fmtTime, HOUR, scoreColor, windClass } from "../lib/format";
 
 export const BOARD: Record<BoardPick, { icon: string; label: string }> = {
@@ -73,14 +72,8 @@ export function bestNow(snap: Snapshot, ids?: Set<string>): SpotSnapshot | null 
 }
 
 /** Best 2-hour daylight block that hasn't ended yet today (falls back to 1 hour late in the day). */
-export function remainingWindow(s: SpotSnapshot, now: number): SurfWindow | null {
-  const dayStart = s.hours[0]?.t ?? now;
-  const nowHour = now - ((now - dayStart) % HOUR);
-  const left = s.hours.filter((h) => h.t >= nowHour && h.t < dayStart + 24 * HOUR && h.daylight);
-  const w = pickWindows(left, now, 1)[0];
-  if (w) return w;
-  const h = [...left].sort((a, b) => b.score - a.score)[0];
-  return h ? { start: h.t, end: h.t + HOUR, score: h.score, surf: `${h.surfLo}–${h.surfHi} ft`, wind: `${h.windMph ?? "–"} mph ${compass(h.windDir)}`, past: false } : null;
+export function remainingWindow(s: SpotSnapshot, _now?: number): SurfWindow | null {
+  return s.rest ?? null;
 }
 
 export function nextBestWindow(snap: Snapshot, ids?: Set<string>): { s: SpotSnapshot; w: SurfWindow } | null {
@@ -112,9 +105,26 @@ export interface FilterState { region: string; board: string; sort: string }
 const pill = (group: string, v: string, label: string, cur: string, count?: number) =>
   `<button class="fpill${cur === v ? " on" : ""}" data-action="${group}" data-v="${v}" aria-pressed="${cur === v}">${label}${count != null ? ` <span class="cnt mono">${count}</span>` : ""}</button>`;
 
+/** Does a spot belong to the current region filter? ("all" | "fav" | "z:<zone>" | region id) */
+export function inRegion(s: SpotSnapshot, region: string, favs: Set<string>): boolean {
+  if (region === "all") return true;
+  if (region === "fav") return favs.has(s.id);
+  if (region.startsWith("z:")) return !!ZONES.find((z) => z.id === region.slice(2))?.regions.includes(s.region);
+  return s.region === region;
+}
+
 export function filterBar(st: FilterState, snap: Snapshot, favs: Set<string>): string {
-  const count = (r: string) => snap.spots.filter((s) => r === "all" || (r === "fav" ? favs.has(s.id) : s.region === r)).length;
-  return `<div class="fgroup wrap" role="group" aria-label="Region">${pill("region", "all", "All", st.region, count("all"))}${pill("region", "fav", "★ Favorites", st.region, count("fav"))}${REGIONS.map((r) => pill("region", r.id, r.short, st.region, count(r.id))).join("")}</div>
+  const count = (r: string) => snap.spots.filter((s) => inRegion(s, r, favs)).length;
+  const isRegion = REGIONS.some((r) => r.id === st.region);
+  return `<div class="frow">
+      <div class="fgroup wrap zones" role="group" aria-label="Area">${pill("region", "all", "All", st.region, count("all"))}${pill("region", "fav", "★ Mine", st.region, count("fav"))}${ZONES.map((z) => pill("region", "z:" + z.id, z.label, st.region, count("z:" + z.id))).join("")}</div>
+      <label class="rselect${isRegion ? " on" : ""}"><span class="sr-only">Region</span>
+        <select id="region-select" aria-label="Region">
+          <option value="" ${isRegion ? "" : "selected"}>All regions…</option>
+          ${REGIONS.map((r) => `<option value="${r.id}" ${st.region === r.id ? "selected" : ""}>${esc(r.label)} (${count(r.id)})</option>`).join("")}
+        </select>
+      </label>
+    </div>
     <div class="frow">
       <div class="fgroup" role="group" aria-label="Board">${pill("board", "all", "All boards", st.board)}${pill("board", "thruster", "🏄 Thruster", st.board)}${pill("board", "groveler", "🐟 Groveler", st.board)}</div>
       <div class="fgroup" role="group" aria-label="Sort by"><span class="flabel">Sort</span>${pill("sort", "best", "Best now", st.sort)}${pill("sort", "biggest", "Biggest", st.sort)}${pill("sort", "wind", "Cleanest wind", st.sort)}</div>
@@ -122,7 +132,7 @@ export function filterBar(st: FilterState, snap: Snapshot, favs: Set<string>): s
 }
 
 export function miniBar(s: SpotSnapshot, dayStart: number, now: number): string {
-  const day = s.hours.filter((h) => h.t >= dayStart && h.t < dayStart + 24 * HOUR);
+  const day = s.strip.map(([score, light]) => ({ score, daylight: light === 1 }));
   const nowPct = ((now - dayStart) / (24 * HOUR)) * 100;
   const wins = s.windows.map((w) => `<span class="mw" style="left:${((w.start - dayStart) / (24 * HOUR)) * 100}%;width:${((w.end - w.start) / (24 * HOUR)) * 100}%"></span>`).join("");
   return `<div class="minibar" aria-hidden="true">${day.map((h) => `<span style="background:${scoreColor(h.score, h.daylight)}"></span>`).join("")}${wins}<i style="left:${nowPct}%"></i></div>`;
