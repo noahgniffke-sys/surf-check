@@ -9,6 +9,7 @@ import type { SpotMap } from "./ui/map";
 import { answer, QUICK_PROMPTS } from "./ui/chat";
 import { bindChartTooltips } from "./ui/charts";
 import { detailPanel, readout, type Tab } from "./ui/detail";
+import { explainSection } from "./lib/explain";
 
 const REFRESH_MS = 15 * 60_000;
 const WIDE = window.matchMedia("(min-width: 1100px)");
@@ -249,6 +250,8 @@ function placeDetail() {
 function renderScrub() {
   const s = current(); if (!s || !state.snap) return;
   $("readout").innerHTML = cu(readout(s, state.preview ?? state.scrub, state.snap.generatedAt));
+  const ex = document.getElementById("explain");
+  if (ex && s.full) ex.outerHTML = cu(explainSection(s, state.preview ?? state.scrub));
   const active = state.preview ?? state.scrub ?? state.snap.generatedAt - ((state.snap.generatedAt - dayStart()) % HOUR);
   document.querySelectorAll<HTMLElement>(".scrub .hr").forEach((b) => { const on = Number(b.dataset.t) === active; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
 }

@@ -4,6 +4,7 @@ import { boardFor, levelFromScore } from "../../api/_lib/scoring";
 import { compass, esc, fmtDay, fmtDeg, fmtHour, fmtRange, fmtTime, HOUR, lenUnit, rangeNum, scoreColor, shortTime, windClass } from "../lib/format";
 import { badge, BOARD, boardBadge, remainingWindow, starButton, windPill } from "./cards";
 import { compassDial, tideChart, waveChart } from "./charts";
+import { explainSection } from "../lib/explain";
 
 export type Tab = "overview" | "tide" | "forecast";
 export interface DetailState { tab: Tab; scrub: number | null; preview: number | null; openDay: string | null; fav: boolean; comparing: boolean }
@@ -61,7 +62,7 @@ export function scrubber(s: SpotSnapshot, dayStart: number, now: number, active:
   </div>`;
 }
 
-function overviewTab(s: SpotSnapshot, now: number): string {
+function overviewTab(s: SpotSnapshot, now: number, scrubT: number | null): string {
   const rest = remainingWindow(s, now);
   const restHtml = rest ? `<button class="win-card rest" data-action="window" data-id="${s.id}" data-t="${rest.start}"><span class="wn">★</span><span class="wt"><b>Best of what's left: ${fmtRange(rest.start, rest.end)}</b><small>${esc(rest.surf)} · ${esc(rest.wind)}</small></span><span class="score" style="--c:${scoreColor(rest.score)}">${rest.score.toFixed(1)}</span></button>` : "";
   const tower = s.lifeguard?.towers.filter((t) => t.override || t.isClosed || t.stingrays || t.jellyfish) ?? [];
@@ -76,6 +77,7 @@ function overviewTab(s: SpotSnapshot, now: number): string {
     </div>
     ${tower.length ? `<p class="tower-flags">🛟 ${tower.map((t) => esc(`${t.name}: ${[t.override, t.isClosed ? "closed" : "", t.stingrays ? "stingrays" : "", t.jellyfish ? "jellyfish" : ""].filter(Boolean).join(", ")}`)).join(" · ")}</p>` : ""}
     <p class="muted small">${s.notes.map(esc).join(" ")}</p>
+    ${explainSection(s, scrubT)}
   </div>`;
 }
 
@@ -112,7 +114,7 @@ function forecastTab(s: SpotSnapshot, openDay: string | null): string {
 
 export function detailPanel(s: SpotSnapshot, snap: Snapshot, dayStart: number, st: DetailState): string {
   const tabs: [Tab, string][] = [["overview", "Overview & Windows"], ["tide", "Tide & Swell"], ["forecast", "7-Day Forecast"]];
-  const body = st.tab === "tide" ? tideTab(s, snap, dayStart) : st.tab === "forecast" ? forecastTab(s, st.openDay) : overviewTab(s, snap.generatedAt);
+  const body = st.tab === "tide" ? tideTab(s, snap, dayStart) : st.tab === "forecast" ? forecastTab(s, st.openDay) : overviewTab(s, snap.generatedAt, st.preview ?? st.scrub);
   return `<div class="detail-card">
     <header class="d-head">
       <div><p class="eyebrow">${esc(s.regionLabel)} · ${esc(s.area)} · faces ${fmtDeg(s.facing)}</p><h2 id="detail-title" tabindex="-1">${esc(s.name)}</h2>

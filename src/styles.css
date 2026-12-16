@@ -346,3 +346,20 @@ button.hl:hover { transform: translateY(-2px); border-color: var(--accent); }
   .list .mapwrap .map { flex: 1; height: auto; min-height: 420px; }
 }
 @media (max-width: 560px) { .fgroup.seg { margin-left: 0; } .map { height: 52vh; min-height: 300px; } }
+
+/* ---------- plain-English explainer ---------- */
+.explain { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.explain-head h3 { font-family: var(--display); font-size: 17px; margin: 0; }
+.explain-head h4 { margin: 0; font-size: 14.5px; }
+.explain-head p { margin: 2px 0 10px; }
+.explain-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.ex-card { background: var(--card2); border: 1px solid var(--line); border-radius: 14px; padding: 11px 13px; }
+.ex-card h4 { margin: 0 0 4px; font-size: 14px; display: flex; gap: 6px; align-items: center; }
+.ex-card p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink2); }
+.ex-bottom { background: var(--accent-soft); border-color: var(--line2); }
+.ex-bottom p:first-of-type { }
+@media (min-width: 700px) { .explain-grid { grid-template-columns: 1fr 1fr; } }
+.explain-compact { margin: 10px 0 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card2); }
+.ex-list { margin: 0; display: grid; gap: 7px; }
+.ex-item dt { font-weight: 700; font-size: 12.5px; color: var(--ink); }
+.ex-item dd { margin: 1px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink2); }

@@ -2,6 +2,7 @@ import type { Snapshot, SpotSnapshot } from "../../api/_lib/types";
 import { parseCommand } from "../lib/command";
 import { esc, fmtDeg, fmtRange, shortTime } from "../lib/format";
 import { badge, bestNow, BOARD, windPill } from "./cards";
+import { explainSummary } from "../lib/explain";
 
 export const QUICK_PROMPTS = ["surf report", "surf report wedge", "surf check lowers", "best right now", "surf report norcal", "surf check baja", "groveler spots"];
 
@@ -53,7 +54,7 @@ export function answer(input: string, snap: Snapshot | null, favs: Set<string> =
     }
     case "spot": {
       const s = snap.spots.find((x) => x.id === cmd.spotId)!;
-      return { title: `Surf report · ${s.name}`, html: `${list([s])}<p class="small">${esc(s.verdict.reasons.slice(0, 3).join(" "))}</p>${stamp}`, selectId: s.id };
+      return { title: `Surf report · ${s.name}`, html: `${list([s])}<p class="small">${esc(s.verdict.reasons.slice(0, 3).join(" "))}</p>${explainSummary(s)}${stamp}`, selectId: s.id };
     }
     case "unknown-spot":
       return { title: "Hmm, unknown spot", html: `I don't know "${esc(cmd.query)}". Try ${["wedge", "lowers", "blackies", "salt creek", "malibu", "swamis"].map((q) => `<button class="chip" data-action="ask" data-q="surf report ${q}">surf report ${q}</button>`).join(" ")}` };
