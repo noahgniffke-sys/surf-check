@@ -10,6 +10,8 @@ import { answer, QUICK_PROMPTS } from "./ui/chat";
 import { bindChartTooltips } from "./ui/charts";
 import { detailPanel, readout, type Tab } from "./ui/detail";
 import { explainSection } from "./lib/explain";
+import { chatForecast } from "./lib/forecastView";
+import { parseCommand } from "./lib/command";
 
 const REFRESH_MS = 15 * 60_000;
 const WIDE = window.matchMedia("(min-width: 1100px)");
@@ -77,7 +79,7 @@ app.innerHTML = `
     <form id="chat" autocomplete="off" role="search">
       <span class="chat-icon" aria-hidden="true">💬</span>
       <label class="sr-only" for="q">Ask California Surf Report</label>
-      <input id="q" type="text" placeholder='Ask: "surf report", "surf report rincon", "surf check baja sur", "best right now"…' />
+      <input id="q" type="text" placeholder='Ask: "surf report", "surf report rincon", "forecast wedge", "best right now"…' />
       <button class="btn-primary" type="submit">Check</button>
     </form>
     <div class="chips" role="group" aria-label="Quick prompts">${QUICK_PROMPTS.map((q) => `<button class="chip" data-action="ask" data-q="${q}">${q}</button>`).join("")}</div>
@@ -229,7 +231,7 @@ function renderDetail() {
     const err = fullErr.get(s.id);
     $("detail").innerHTML = `<div class="detail-card" aria-busy="${!err}"><p class="eyebrow">${esc(s.regionLabel)} · ${esc(s.area)}</p><h2 id="detail-title" tabindex="-1">${esc(s.name)}</h2>${err
       ? `<p class="muted">Couldn't load the forecast (${esc(err)}). <button class="link-btn" data-action="select" data-id="${s.id}">Try again</button></p>`
-      : `<p class="muted small">Loading 48h curves and 7-day forecast…</p><div class="skeleton tall"></div><div class="skeleton tall"></div>`}</div>`;
+      : `<p class="muted small">Loading 48h curves and 14-day forecast…</p><div class="skeleton tall"></div><div class="skeleton tall"></div>`}</div>`;
     placeDetail();
     if (!err) ensureFull(s.id);
     return;
@@ -325,6 +327,24 @@ async function load(fresh = false) {
 async function ask(q: string) {
   if (!q.trim()) return;
   if (Date.now() - state.lastFetch > REFRESH_MS) await load();
+  const cmd = state.snap ? parseCommand(q, state.snap.spots) : null;
+  if (cmd?.kind === "forecast" && state.snap) {
+    const id = cmd.spotId ?? (state.selected && state.snap.spots.some((s) => s.id === state.selected) ? state.selected : null) ?? bestNow(state.snap, state.favs)?.id ?? null;
+    if (!id || (!cmd.spotId && cmd.query && !/^(my|mine|here|me)$/.test(cmd.query))) {
+      state.reply = { title: "Which spot?", html: `I couldn't find "${esc(cmd.query)}". Try <code>14 day forecast wedge</code> or <code>forecast lowers</code>.` };
+      renderReply(); return;
+    }
+    state.reply = { title: "14-day forecast", html: '<p class="muted small">Loading the 2-week forecast…</p>' };
+    renderReply();
+    for (let i = 0; pending.has(id) && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+    await ensureFull(id);
+    const s = fullCache.get(id) ?? state.snap?.spots.find((x) => x.id === id);
+    if (!s) return;
+    state.reply = { title: `14-day forecast · ${s.name}`, html: cu(chatForecast(s)) };
+    renderReply();
+    select(id, { scroll: false });
+    return;
+  }
   const r = answer(q, state.snap, state.favs);
   state.reply = { title: r.title, html: r.html };
   renderReply();
@@ -359,6 +379,7 @@ document.addEventListener("click", (e) => {
     case "tab": state.tab = v as Tab; renderDetail(); document.getElementById(`tab-${v}`)?.focus(); break;
     case "scrub": state.scrub = Number(el.dataset.t); state.preview = null; renderScrub(); break;
     case "now": state.scrub = state.preview = null; renderScrub(); break;
+    case "open-forecast": state.tab = "forecast"; select(el.dataset.id!, { scroll: false }); renderDetail(); document.getElementById("detail")?.scrollIntoView({ behavior: "smooth", block: "start" }); break;
     case "day": state.openDay = state.openDay === v ? null : v; renderDetail(); break;
     case "lg-toggle": state.lgOpen = !state.lgOpen; state.guideOpen = false; renderPanels(); break;
     case "guide": state.guideOpen = !state.guideOpen; state.lgOpen = false; renderPanels(); break;

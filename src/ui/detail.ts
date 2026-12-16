@@ -5,6 +5,7 @@ import { compass, esc, fmtDay, fmtDeg, fmtHour, fmtRange, fmtTime, HOUR, lenUnit
 import { badge, BOARD, boardBadge, remainingWindow, starButton, windPill } from "./cards";
 import { compassDial, tideChart, waveChart } from "./charts";
 import { explainSection } from "../lib/explain";
+import { forecast14Tab } from "../lib/forecastView";
 
 export type Tab = "overview" | "tide" | "forecast";
 export interface DetailState { tab: Tab; scrub: number | null; preview: number | null; openDay: string | null; fav: boolean; comparing: boolean }
@@ -96,24 +97,11 @@ function tideTab(s: SpotSnapshot, snap: Snapshot, dayStart: number): string {
 }
 
 function forecastTab(s: SpotSnapshot, openDay: string | null): string {
-  return `<div class="tabpane"><div class="days">${s.daily.map((d) => {
-    const open = openDay === d.date;
-    const wc = windClass({ windMph: d.amWindMph, windCat: d.amWindCat });
-    return `<button class="day${open ? " open" : ""}" data-action="day" data-v="${d.date}" aria-expanded="${open}">
-      <span class="d-name">${esc(d.label)}</span>
-      <span class="d-surf"><b>${rangeNum(d.surfLo, d.surfHi)}</b> ${lenUnit()}</span>
-      ${badge(d.level, LEVEL_LABEL[d.level])}
-      <span class="d-row"><span class="muted">Best</span> ${d.bestHour ? fmtHour(d.bestHour) : "–"} <span class="score" style="--c:${scoreColor(d.bestScore)}">${d.bestScore.toFixed(1)}</span></span>
-      <span class="d-row"><span class="muted">Swell</span> ${d.swellPeriod ?? "–"}s ${compass(d.swellDir)}</span>
-      <span class="d-row"><span class="muted">AM wind</span> <span class="wtxt w-${wc}">${d.amWindMph ?? "–"} mph ${compass(d.amWindDir)}</span></span>
-      <span class="d-row">${BOARD[d.board].icon} ${BOARD[d.board].label}</span>
-      ${open ? `<span class="d-more">${d.tides.map((e) => `${e.type === "H" ? "▲" : "▼"} ${e.ft.toFixed(1)} ft ${shortTime(e.t)}`).join(" · ")}<br>Air high ${d.airHiF ?? "–"}°F · sea ${d.seaF ?? "–"}°F · AM wind ${esc(d.amWindCat ?? "n/a")}</span>` : ""}
-    </button>`;
-  }).join("")}</div><p class="muted small">Tap a day for tides and temps.</p></div>`;
+  return forecast14Tab(s, openDay);
 }
 
 export function detailPanel(s: SpotSnapshot, snap: Snapshot, dayStart: number, st: DetailState): string {
-  const tabs: [Tab, string][] = [["overview", "Overview & Windows"], ["tide", "Tide & Swell"], ["forecast", "7-Day Forecast"]];
+  const tabs: [Tab, string][] = [["overview", "Overview & Windows"], ["tide", "Tide & Swell"], ["forecast", "14-Day Forecast"]];
   const body = st.tab === "tide" ? tideTab(s, snap, dayStart) : st.tab === "forecast" ? forecastTab(s, st.openDay) : overviewTab(s, snap.generatedAt, st.preview ?? st.scrub);
   return `<div class="detail-card">
     <header class="d-head">

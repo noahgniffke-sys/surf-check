@@ -10,6 +10,7 @@ export type Command =
   | { kind: "group"; label: string; ids: string[] }
   | { kind: "spot"; spotId: string; query: string }
   | { kind: "unknown-spot"; query: string }
+  | { kind: "forecast"; spotId: string | null; query: string }
   | { kind: "help" };
 
 export function normalize(s: string): string {
@@ -68,6 +69,14 @@ export function parseCommand(input: string, spots: SpotRef[]): Command {
   const n = normalize(input);
   if (!n || n === "help" || n === "?") return { kind: "help" };
   const m = n.match(/^(?:(?:ca |california )?surf ?reports?|surf ?check|check|surf|sc)\b ?(.*)$/);
+  const fc = n.match(/^(?:(?:\d+ ?day|two week|2 ?weeks?|weekly|long range|extended) )?(?:forecast|outlook)\b ?(.*)$/) ?? n.match(/^(?:for the |over the |in the )?(?:next )?(?:2|two) weeks?\b ?(.*)$/) ?? n.match(/^next week\b ?(.*)$/);
+  if (fc) {
+    let q = fc[1].replace(/^(?:for|at|in) /, "").replace(/^(?:the )?(?:next )?(?:2|two) weeks? /, "").replace(/ forecast$/, "").trim();
+    if (/^(?:surf|report|check)$/.test(q)) q = "";
+    if (!q || /^(my|mine|here|me)$/.test(q)) return { kind: "forecast", spotId: null, query: q };
+    const hit = matchSpot(q, spots);
+    return { kind: "forecast", spotId: hit ? hit.spot.id : null, query: q };
+  }
   const rest = (m ? m[1] : n).trim().replace(/ spots?$/, (x) => (/(grovel|thruster|fish)/.test(n) ? x : ""));
   if (m && !rest) return { kind: "mine" };
   if (/^(my|mine|my spots|favorites|favourites|favs?|starred)$/.test(rest)) return { kind: "mine" };

@@ -366,3 +366,47 @@ button.hl:hover { transform: translateY(-2px); border-color: var(--accent); }
 
 /* keep readout cells the same height when a wind/tide line wraps, so the hour bar does not shift while scrubbing */
 @media (min-width: 700px) { .ro-grid .ro { min-height: 85px; } }
+
+/* ---------- 14-day forecast ---------- */
+.fc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.fc-head h4 { margin: 0; }
+.fc-chart { margin: 0 0 12px; background: var(--card2); border: 1px solid var(--line); border-radius: 14px; padding: 6px 6px 2px; }
+.fc-chart svg { width: 100%; height: auto; display: block; }
+.fc-grid { stroke: var(--grid); stroke-width: 1; }
+.fc-axis { fill: var(--muted); font: 500 11px var(--font); }
+.fc-week { fill: var(--ink2); font: 700 11px var(--display); letter-spacing: .02em; }
+.fc-divider { stroke: var(--line2); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.fc-surf { opacity: .55; }
+.fc-bar.is-lr .fc-surf { opacity: .38; }
+.fc-bar.is-best .fc-surf { opacity: .95; stroke: var(--ink); stroke-width: 1.5; }
+.fc-star { fill: #f59e0b; font-size: 13px; }
+.fc-line { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; }
+.fc-dot { fill: var(--card); stroke: var(--accent); stroke-width: 2; }
+.fc-best-lbl { fill: var(--ink); font-weight: 800; }
+.fc-week-title { margin: 14px 0 8px; font-size: 14px; }
+.fc-week-title.lr { color: var(--ink2); } .fc-week-title small { font-weight: 500; color: var(--muted); }
+.fc-day { position: relative; }
+.fc-day.is-best { border-color: #f59e0b; box-shadow: 0 0 0 1px #f59e0b inset; }
+.fc-day.is-lr { background: var(--card2); }
+.fc-best-tag { display: inline-block; font-size: 11px; font-weight: 800; color: #92400e; background: #fef3c7; border-radius: 999px; padding: 2px 8px; }
+[data-theme="dark"] .fc-best-tag { color: #fde68a; background: rgba(251,191,36,.16); }
+.fc-tide { flex-wrap: wrap; font-size: 11.5px; }
+.fc-src { font-size: 10.5px; color: var(--muted); border: 1px dashed var(--line2); border-radius: 999px; padding: 1px 7px; }
+.fc-day.na { opacity: .7; }
+.outlook-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.outlook-list li { display: flex; gap: 9px; font-size: 13.5px; line-height: 1.5; color: var(--ink2); }
+.cf-list { list-style: none; margin: 6px 0 8px; padding: 0; display: grid; gap: 3px; }
+.cf-row { display: grid; grid-template-columns: 92px 62px auto 1fr auto; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 9px; font-size: 13px; }
+.cf-row.is-best { background: var(--accent-soft); }
+.cf-row.wk2 { border-top: 1px dashed var(--line2); margin-top: 4px; padding-top: 7px; }
+.cf-day { font-weight: 700; white-space: nowrap; }
+@media (max-width: 560px) { .cf-row { grid-template-columns: 84px 56px auto 1fr; } .cf-row .muted.small { grid-column: 1 / -1; } .fc-axis { font-size: 13px; } }
+
+/* Mobile: keep filter rows (zone pills etc.) inside the viewport so the page never widens past 375px */
+@media (max-width: 639px) {
+  .filters { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .frow { max-width: 100%; min-width: 0; }
+  .frow > * { max-width: 100%; min-width: 0; }
+  .tabs { max-width: 100%; }
+  .tab { padding-left: 9px; padding-right: 9px; }
+}

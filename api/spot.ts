@@ -4,6 +4,7 @@
 import { getSnapshot } from "./_lib/build.js";
 import { fetchNearshore } from "./_lib/nearshore.js";
 import { SPOTS } from "./_lib/spots.js";
+import { getForecast14 } from "./_lib/forecast14.js";
 
 const HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -17,9 +18,11 @@ export async function GET(request: Request): Promise<Response> {
   if (!cfg) return new Response(JSON.stringify({ error: `Unknown spot "${id}"`, ids: SPOTS.map((s) => s.id) }), { status: 404, headers: { ...HEADERS, "Cache-Control": "public, s-maxage=3600" } });
   try {
     const nearP = cfg.cdipMop ? fetchNearshore(cfg.cdipMop).catch(() => null) : Promise.resolve(null);
-    const [snap, nearshore] = await Promise.all([getSnapshot(), nearP]);
+    const snapP = getSnapshot();
+    const fcP = snapP.then((snap) => getForecast14(cfg, snap.dayStart)).catch(() => null);
+    const [snap, nearshore, forecast14] = await Promise.all([snapP, nearP, fcP]);
     const spot = snap.spots.find((s) => s.id === id)!;
-    return new Response(JSON.stringify({ generatedAt: snap.generatedAt, dayStart: snap.dayStart, spot: { ...spot, nearshore } }), { headers: HEADERS });
+    return new Response(JSON.stringify({ generatedAt: snap.generatedAt, dayStart: snap.dayStart, spot: { ...spot, nearshore, forecast14 } }), { headers: HEADERS });
   } catch (e) {
     return new Response(JSON.stringify({ error: (e as Error).message }), { status: 502, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
   }

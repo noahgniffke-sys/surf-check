@@ -84,6 +84,8 @@ export interface SpotSnapshot {
   /** Best remaining daylight window today (null when the day is done). */
   rest: SurfWindow | null;
   hours: HourPoint[];      // today 00:00 local -> +48h
+  /** Only on /api/spot: 14-day daily forecast (null if the long-range sources failed). */
+  forecast14?: import("./forecast14.js").Forecast14 | null;
   windows: SurfWindow[];   // top 3 for today
   daily: DayForecast[];    // up to 7 days
   lifeguard: { agency: string; hazard: string | null; towers: TowerNote[] } | null;
