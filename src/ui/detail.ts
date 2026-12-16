@@ -2,11 +2,11 @@
 import type { HourPoint, Snapshot, SpotSnapshot } from "../../api/_lib/types";
 import { boardFor, levelFromScore } from "../../api/_lib/scoring";
 import { compass, esc, fmtDay, fmtDeg, fmtHour, fmtRange, fmtTime, HOUR, scoreColor, shortTime, windClass } from "../lib/format";
-import { badge, BOARD, boardBadge, remainingWindow, windPill } from "./cards";
-import { tideChart, waveChart } from "./charts";
+import { badge, BOARD, boardBadge, remainingWindow, starButton, windPill } from "./cards";
+import { compassDial, tideChart, waveChart } from "./charts";
 
 export type Tab = "overview" | "tide" | "forecast";
-export interface DetailState { tab: Tab; scrub: number | null; preview: number | null; openDay: string | null }
+export interface DetailState { tab: Tab; scrub: number | null; preview: number | null; openDay: string | null; fav: boolean }
 
 const LEVEL_LABEL = { go: "Go", caution: "Caution", stay: "Stay home" } as const;
 
@@ -27,15 +27,17 @@ export function readout(s: SpotSnapshot, t: number | null, now: number): string 
   return `<div class="readout${isNow ? "" : " is-scrub"}" aria-live="polite">
     <div class="ro-head"><span class="ro-when">${when}</span>${badge(level, isNow ? s.verdict.label : LEVEL_LABEL[level])}
       ${isNow ? "" : `<button class="link-btn" data-action="now">↺ Back to now</button>`}</div>
-    <div class="ro-grid">
-      <div class="ro"><span>Surf</span><b>${h.surfLo}–${h.surfHi} ft</b></div>
-      <div class="ro"><span>Swell</span><b>${h.swellFt ?? "–"} ft @ ${h.swellPeriod ?? "–"}s</b><small>${fmtDeg(h.swellDir)}</small></div>
+    <div class="ro-body"><div class="ro-main"><div class="ro-grid">
+      <div class="ro"><span>Surf</span><b class="mono">${h.surfLo}–${h.surfHi} ft</b></div>
+      <div class="ro"><span>Swell</span><b class="mono">${h.swellFt ?? "–"} ft @ ${h.swellPeriod ?? "–"}s</b><small>${fmtDeg(h.swellDir)}</small></div>
       <div class="ro"><span>Wind</span>${windPill(h)}${h.gustMph ? `<small>gusts ${h.gustMph} mph</small>` : ""}</div>
-      <div class="ro"><span>Tide</span><b>${h.tideFt != null ? h.tideFt.toFixed(1) + " ft" : "–"} ${rising == null ? "" : rising ? "↑" : "↓"}</b><small>${rising == null ? "" : rising ? "rising" : "falling"}</small></div>
-      <div class="ro"><span>Score</span><b style="color:${scoreColor(h.score)}">${h.score.toFixed(1)}<small>/10</small></b></div>
+      <div class="ro"><span>Tide</span><b class="mono">${h.tideFt != null ? h.tideFt.toFixed(1) + " ft" : "–"} ${rising == null ? "" : rising ? "↑" : "↓"}</b><small>${rising == null ? "" : rising ? "rising" : "falling"}</small></div>
+      <div class="ro"><span>Score</span><b class="mono" style="color:${scoreColor(h.score)}">${h.score.toFixed(1)}<small>/10</small></b></div>
       <div class="ro"><span>Board</span>${boardBadge(board.pick)}</div>
     </div>
-    <p class="ro-why small">${esc(board.reason)}</p>
+    <p class="ro-why small">${esc(board.reason)}</p></div>
+    ${compassDial({ facing: s.facing, swellDir: h.swellDir, swellPeriod: h.swellPeriod, windDir: h.windDir, windMph: h.windMph, windCls: windClass(h), windDetail: h.windDetail })}
+    </div>
   </div>`;
 }
 
@@ -79,7 +81,7 @@ function tideTab(s: SpotSnapshot, snap: Snapshot, dayStart: number): string {
     <section><h4>Tide · today</h4>${tideChart(`tide-${s.id}`, s.hours, s.todayTides, now, dayStart, 150)}</section>
     <div class="two">
       <section><h4>Today's highs & lows</h4><table class="tbl"><tbody>${s.todayTides.map((e) => `<tr class="${e.t < now ? "muted" : ""}"><td>${e.type === "H" ? "▲ High" : "▼ Low"}</td><td>${fmtTime(e.t)}</td><td><b>${e.ft.toFixed(2)} ft</b></td></tr>`).join("")}</tbody></table>
-        <p class="muted small">NOAA ${esc(s.tideStation)} · MLLW</p></section>
+        <p class="muted small">NOAA ${esc(s.tideStationName)} (${esc(s.tideStation)}) · MLLW</p></section>
       <section><h4>Observed buoy</h4>${snap.buoy ? `<p><b>${snap.buoy.waveFt ?? "–"} ft @ ${snap.buoy.periodS ?? "–"}s</b> from ${fmtDeg(snap.buoy.dir)}<br><span class="muted small">NDBC ${snap.buoy.id} ${esc(snap.buoy.name)} · water ${snap.buoy.waterF ?? "–"}°F · ${fmtTime(snap.buoy.t)}</span></p>` : `<p class="muted">Buoy unavailable.</p>`}</section>
     </div>
   </div>`;
@@ -107,12 +109,13 @@ export function detailPanel(s: SpotSnapshot, snap: Snapshot, dayStart: number, s
   const body = st.tab === "tide" ? tideTab(s, snap, dayStart) : st.tab === "forecast" ? forecastTab(s, st.openDay) : overviewTab(s, snap.generatedAt);
   return `<div class="detail-card">
     <header class="d-head">
-      <div><p class="eyebrow">${esc(s.area)} · faces ${fmtDeg(s.facing)}</p><h2>${esc(s.name)}</h2></div>
-      <div class="d-badges">${badge(s.verdict.level, s.verdict.label)}${boardBadge(s.board.pick)}</div>
+      <div><p class="eyebrow">${esc(s.regionLabel)} · ${esc(s.area)} · faces ${fmtDeg(s.facing)}</p><h2 id="detail-title" tabindex="-1">${esc(s.name)}</h2>
+        <div class="d-badges">${badge(s.verdict.level, s.verdict.label)}${boardBadge(s.board.pick)}</div></div>
+      <div class="d-actions">${starButton(s.id, s.shortName, st.fav, true)}<button class="icon-btn" data-action="share" data-id="${s.id}" aria-label="Copy link to ${esc(s.name)}" title="Copy link">🔗</button></div>
     </header>
     <div id="readout">${readout(s, st.preview ?? st.scrub, snap.generatedAt)}</div>
     ${scrubber(s, dayStart, snap.generatedAt, st.preview ?? st.scrub)}
-    <nav class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="tab${st.tab === k ? " on" : ""}" aria-selected="${st.tab === k}" data-action="tab" data-v="${k}">${l}</button>`).join("")}</nav>
-    ${body}
+    <nav class="tabs" role="tablist" aria-label="Spot details">${tabs.map(([k, l]) => `<button role="tab" id="tab-${k}" class="tab${st.tab === k ? " on" : ""}" aria-selected="${st.tab === k}" aria-controls="tabpanel" tabindex="${st.tab === k ? 0 : -1}" data-action="tab" data-v="${k}">${l}</button>`).join("")}</nav>
+    <div id="tabpanel" role="tabpanel" aria-labelledby="tab-${st.tab}">${body}</div>
   </div>`;
 }

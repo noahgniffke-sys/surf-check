@@ -1,19 +1,28 @@
 # Surf Check 🌊
 
-Noah's personal Orange County surf check. Live dashboard + chat-style "surf check" for six spots:
-River Jetty, The Wedge, 18th St, 17th St / Newport Point, Tower 4 (Huntington State Beach) and Huntington Pier.
+Live SoCal surf check for **45 spots** across five regions, with a chat-style "surf check" box.
 
-Per spot: estimated surf height, primary swell (height / period / direction), wind (mph, compass bearing, offshore / cross-shore / onshore relative to the beach), tide with next high/low, sea + air temp, a **Go / Caution / Stay home** verdict with reasons, a **thruster vs 6'2" groveler** pick, today's top 3 surf windows on a 24h timeline, a 48h wave sparkline, a tide graph and a 7-day forecast. Newport Beach lifeguard hazard level, bulletins and tower flags are shown in a banner. Auto-refreshes every 15 minutes.
+| Region | Spots |
+| --- | --- |
+| LA / South Bay (7) | Malibu, Zuma, Venice Breakwater, El Porto, Manhattan Pier, Hermosa Pier, Redondo Breakwater |
+| North OC (8) | Seal Beach Pier, Surfside, Anderson St, Bolsa Chica, HB Cliffs, Goldenwest, Huntington Pier, Tower 4 (HSB) |
+| Newport (9) | River Jetty, 54th/56th St, 36th St, Blackies, 18th St, 17th St / Newport Point, The Wedge, Corona del Mar, Crystal Cove |
+| South OC (14) | Rockpile, Thalia St, Brooks St, Salt Creek, The Strands, Doheny, San Clemente Pier, T-Street, Lasuen, Cottons, Upper & Lower Trestles, Church, San Onofre |
+| North SD (7) | Oceanside Harbor, Oceanside Pier, Tamarack, Ponto, Swami's, Cardiff Reef, Black's |
 
-Type `surf check` for every spot or `surf check <spot>` (fuzzy: `wedge`, `18th`, `17th`, `river jetty`, `tower 4`, `hb pier`…), plus `best right now` and `groveler spots` / `thruster spots`.
+Per spot: estimated surf height, primary swell (height / period / direction), wind (mph, compass bearing, offshore / cross-shore / onshore relative to the beach), tide (nearest NOAA station) with next high/low, sea + air temp, a **Go / Caution / Stay home** verdict with reasons, a **thruster vs 6'2" groveler** pick, today's top 3 surf windows, a 48h wave chart, a tide curve and a 7-day forecast. Newport Beach lifeguard hazard level, bulletins and tower flags are attached to the Newport spots. Auto-refreshes every 15 minutes.
+
+Chat: `surf check` (my spots), `surf check all`, `surf check <spot>` (fuzzy + nicknames: `lowers`, `uppers`, `sano`, `old mans`, `creek`, `t-street`, `blackies`, `56th`, `cliffs`, `bolsa`, `seal`, `cdm`, `el porto`, `swamis`, `blacks`, `oside`…), regions (`surf check south oc`, `north sd`, `la`), cities (`laguna`), `best right now`, `groveler spots` / `thruster spots`.
 
 ### UI
 
-* **Overview + focus layout**: compact spot cards (verdict, score, surf, swell, color-coded wind, board, 24h bar) on the left; the selected spot's detail panel on the right (desktop) or inline under the card (mobile). Selection is kept in the URL hash (`/#wedge`).
-* **Filters & sort**: area (Newport / Huntington), board (thruster / groveler), sort by best now, biggest or cleanest wind.
-* **Hour scrubber**: hover or tap any hour of today to see surf, swell, wind, tide, score and board for that hour; "Back to now" resets. Arrow keys work too.
-* **Tabs**: Overview & Windows, Tide & Swell (48h wave chart + tide curve with hover/tap tooltips, high/low table, buoy), 7-Day Forecast (tap a day for tides and temps).
-* **Lifeguard pill** in the top bar expands to the full Newport lifeguard report; quick-prompt chips run the chat in one click.
+* **My Spots**: star any spot (cards or detail header); favorites live in localStorage. The original six Newport/HB spots are starred by default.
+* **Region pills** (All, ★ Favorites, Newport, North OC, South OC, LA / South Bay, North SD), board filter, sort, and a quick filter box ("Showing X of Y spots"; press `/` to focus).
+* **Overview + focus layout**: the spot list scrolls on its own on desktop with a sticky detail panel; on mobile the detail opens under the card. Deep links like `/#lower-trestles`, plus a share button that copies the link.
+* **Swell & wind compass dial**: coastline, beach facing, incoming swell and wind arrows.
+* **Hour scrubber** for today; **charts** with axis labels, a "Now" line, night shading and tide high/low markers (hover, tap or arrow keys).
+* **Light / dark mode** (follows the system until you pick) and a **Guide** popover explaining colors, scores, wind and boards.
+* Accessibility: skip links, ARIA labels, `aria-pressed` toggles, roving-tabindex tabs, visible focus rings, 40px+ touch targets, reduced-motion support.
 
 ## Architecture
 
@@ -42,11 +51,11 @@ The UI only talks to `/api/conditions`, so wrapping it later as a free iOS app (
 | --- | --- |
 | Waves, swell height/period/direction, sea temp, 7-day | [Open-Meteo Marine API](https://open-meteo.com/en/docs/marine-weather-api) |
 | Wind speed/gusts/direction, air temp, 7-day | [Open-Meteo Forecast API](https://open-meteo.com/en/docs); fallback [NWS api.weather.gov](https://www.weather.gov/documentation/services-web-api) hourly forecast |
-| Tide highs/lows | [NOAA CO-OPS](https://api.tidesandcurrents.noaa.gov/api/prod/) station 9410580 (Newport Bay Entrance) |
+| Tide highs/lows | [NOAA CO-OPS](https://api.tidesandcurrents.noaa.gov/api/prod/) stations 9410840 Santa Monica, 9410660 LA Outer Harbor, 9410580 Newport Bay Entrance, 9410230 La Jolla |
 | Observed swell + water temp | [NDBC](https://www.ndbc.noaa.gov/) buoy 46253 San Pedro South (fallback 46222) |
 | Lifeguard report | [City of Newport Beach surf report page](https://www.newportbeachca.gov/government/departments/fire-department/marine-operations-division/surf-report) + the lifeguards' public Watchtower feed behind [Safe Beach Day](https://safebeachday.com/county/newportbeach/) |
 
-Notes: NWS requires a `User-Agent` header (set in `api/_lib/http.ts`). Open-Meteo's free tier is for non-commercial use (~10k calls/day); the API makes 2 Open-Meteo calls per refresh for all spots and the CDN caches responses for 15 min. Surfline is not used: its unofficial endpoints are bot-protected and it has no public API.
+Notes: NWS requires a `User-Agent` header (set in `api/_lib/http.ts`). Open-Meteo's free tier is for non-commercial use (~10k calls/day); spots are deduped onto shared grid points (31 marine + 24 wind locations) fetched in parallel chunks of 25, so one refresh covers all 45 spots; the CDN caches responses for 15 min and the function memoizes for 10 min. Surfline is not used: its unofficial endpoints are bot-protected and it has no public API.
 
 ## Rules (transparent on purpose)
 

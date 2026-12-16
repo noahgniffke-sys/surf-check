@@ -1,9 +1,13 @@
 // Chat-style command parsing + fuzzy spot matching. Pure, UI-agnostic.
-export interface SpotRef { id: string; name: string; shortName: string; aliases: string[] }
+import { REGIONS } from "../../api/_lib/spots";
+
+export interface SpotRef { id: string; name: string; shortName: string; aliases: string[]; area?: string; region?: string }
 export type Command =
+  | { kind: "mine" }
   | { kind: "all" }
   | { kind: "best" }
   | { kind: "board"; board: "thruster" | "groveler" }
+  | { kind: "group"; label: string; ids: string[] }
   | { kind: "spot"; spotId: string; query: string }
   | { kind: "unknown-spot"; query: string }
   | { kind: "help" };
@@ -50,16 +54,31 @@ export function matchSpot<T extends SpotRef>(query: string, spots: T[]): { spot:
   return best && best.score >= 0.6 ? best : null;
 }
 
+/** Text filter for the spot list: matches name, area, region and nicknames. */
+export function spotMatchesQuery(s: SpotRef & { regionLabel?: string }, query: string): boolean {
+  const q = normalize(query);
+  if (!q) return true;
+  const hay = normalize([s.name, s.shortName, s.area ?? "", s.regionLabel ?? "", ...s.aliases].join(" | "));
+  return q.split(" ").every((w) => hay.includes(w));
+}
+
 export function parseCommand(input: string, spots: SpotRef[]): Command {
   const n = normalize(input);
   if (!n || n === "help" || n === "?") return { kind: "help" };
   const m = n.match(/^(?:surf ?check|check|surf|sc)\b ?(.*)$/);
-  const rest = m ? m[1].trim() : n;
-  if (m && (!rest || rest === "all" || rest === "everything" || rest === "all spots")) return { kind: "all" };
+  const rest = (m ? m[1] : n).trim().replace(/ spots?$/, (x) => (/(grovel|thruster|fish)/.test(n) ? x : ""));
+  if (m && !rest) return { kind: "mine" };
+  if (/^(my|mine|my spots|favorites|favourites|favs?|starred)$/.test(rest)) return { kind: "mine" };
+  if (/^(all|everything|all spots|everywhere)$/.test(rest)) return { kind: "all" };
   if (/^(what s |whats |where s |wheres )?(the )?(best|top)( spot| one| surf)?( right)?( now| today)?$/.test(rest)) return { kind: "best" };
   if (/grovel|\bfish\b|small board/.test(rest)) return { kind: "board", board: "groveler" };
   if (/thruster|shortboard|short board|3 fin|three fin|tri fin/.test(rest)) return { kind: "board", board: "thruster" };
+  const region = REGIONS.find((r) => r.aliases.includes(rest) || normalize(r.label) === rest);
+  if (region) return { kind: "group", label: region.label, ids: spots.filter((s) => s.region === region.id).map((s) => s.id) };
   const hit = matchSpot(rest, spots);
+  if (hit && hit.score === 1) return { kind: "spot", spotId: hit.spot.id, query: rest };
+  const city = spots.filter((s) => s.area && (normalize(s.area) === rest || normalize(s.area).startsWith(rest + " ")));
+  if (city.length) return { kind: "group", label: city[0].area!, ids: city.map((s) => s.id) };
   if (hit) return { kind: "spot", spotId: hit.spot.id, query: rest };
   return m ? { kind: "unknown-spot", query: rest } : { kind: "help" };
 }

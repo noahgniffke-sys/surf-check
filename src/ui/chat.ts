@@ -3,7 +3,7 @@ import { parseCommand } from "../lib/command";
 import { esc, fmtDeg, fmtRange, shortTime } from "../lib/format";
 import { badge, bestNow, BOARD, windPill } from "./cards";
 
-export const QUICK_PROMPTS = ["surf check", "surf check wedge", "best right now", "groveler spots"];
+export const QUICK_PROMPTS = ["surf check", "surf check wedge", "surf check lowers", "best right now", "groveler spots", "surf check south oc"];
 
 function spotRow(s: SpotSnapshot): string {
   const n = s.now;
@@ -11,41 +11,53 @@ function spotRow(s: SpotSnapshot): string {
   const next = s.nextTides[0];
   const win = s.windows.find((w) => !w.past);
   return `<li class="cr">
-    <div class="cr-top">${badge(s.verdict.level, s.verdict.label)}<button class="link-btn strong" data-action="select" data-id="${s.id}">${esc(s.name)}</button><span class="cr-surf">${n.surfLo}–${n.surfHi} ft</span><span class="muted small">${BOARD[s.board.pick].icon} ${BOARD[s.board.pick].label}</span></div>
-    <div class="cr-meta small">${n.swellFt ?? "–"} ft @ ${n.swellPeriod ?? "–"}s ${fmtDeg(n.swellDir)} · ${windPill(n)} · tide ${n.tideFt?.toFixed(1) ?? "–"} ft ${s.tideRising ? "↑" : "↓"}${next ? ` (${next.type === "H" ? "high" : "low"} ${next.ft.toFixed(1)}' ${shortTime(next.t)})` : ""} · water ${n.seaF ?? "–"}°${win ? ` · best ${fmtRange(win.start, win.end)}` : ""}</div>
+    <div class="cr-top">${badge(s.verdict.level, s.verdict.label)}<button class="link-btn strong" data-action="select" data-id="${s.id}">${esc(s.name)}</button><span class="cr-surf mono">${n.surfLo}–${n.surfHi} ft</span><span class="muted small">${BOARD[s.board.pick].icon} ${BOARD[s.board.pick].label}</span></div>
+    <div class="cr-meta small"><span class="mono">${n.swellFt ?? "–"} ft @ ${n.swellPeriod ?? "–"}s</span> ${fmtDeg(n.swellDir)} · ${windPill(n)} · tide <span class="mono">${n.tideFt?.toFixed(1) ?? "–"} ft</span> ${s.tideRising ? "↑" : "↓"}${next ? ` (${next.type === "H" ? "high" : "low"} ${next.ft.toFixed(1)}' ${shortTime(next.t)})` : ""} · water ${n.seaF ?? "–"}°${win ? ` · best ${fmtRange(win.start, win.end)}` : ""}</div>
   </li>`;
 }
 
+const byScore = (a: SpotSnapshot, b: SpotSnapshot) => (b.now?.score ?? 0) - (a.now?.score ?? 0);
+
 /** Bot reply for a chat command. selectId = spot the UI should focus. */
-export function answer(input: string, snap: Snapshot | null): { title: string; html: string; selectId?: string } {
+export function answer(input: string, snap: Snapshot | null, favs: Set<string> = new Set()): { title: string; html: string; selectId?: string } {
   if (!snap) return { title: "One sec", html: "Still loading the latest conditions – try again in a moment." };
   const cmd = parseCommand(input, snap.spots);
   const stamp = `<p class="muted small">Data as of ${shortTime(snap.generatedAt)} PT · click a spot name to open it.</p>`;
+  const list = (spots: SpotSnapshot[]) => `<ul class="cr-list">${spots.map(spotRow).join("")}</ul>`;
   switch (cmd.kind) {
-    case "all": {
-      const lg = snap.lifeguard?.hazard ? `<p class="small">🛟 Newport lifeguards: <b>${esc(snap.lifeguard.hazard)}</b></p>` : "";
-      return { title: "Surf check · all spots", html: `${lg}<ul class="cr-list">${snap.spots.map(spotRow).join("")}</ul>${stamp}` };
+    case "mine": {
+      const mine = snap.spots.filter((s) => favs.has(s.id));
+      if (!mine.length) return { title: "No favorites yet", html: `Star spots with ☆ to build your list, or try <code>surf check all</code>.` };
+      const lg = snap.lifeguard?.hazard && mine.some((s) => s.region === "newport") ? `<p class="small">🛟 Newport lifeguards: <b>${esc(snap.lifeguard.hazard)}</b></p>` : "";
+      return { title: `Surf check · ★ my ${mine.length} spots`, html: `${lg}${list(mine)}<p class="small muted">Try <code>surf check all</code> for all ${snap.spots.length} spots.</p>${stamp}` };
+    }
+    case "all":
+      return { title: `Surf check · all ${snap.spots.length} spots (best first)`, html: `${list([...snap.spots].sort(byScore))}${stamp}` };
+    case "group": {
+      const g = snap.spots.filter((s) => cmd.ids.includes(s.id)).sort(byScore);
+      return { title: `Surf check · ${cmd.label}`, html: `${list(g)}${stamp}`, selectId: g[0]?.id };
     }
     case "best": {
       const b = bestNow(snap);
       if (!b) return { title: "Best right now", html: "No live data right now." };
-      return { title: `Best right now: ${b.shortName}`, html: `<ul class="cr-list">${spotRow(b)}</ul><p class="small">${esc(b.verdict.reasons.slice(0, 3).join(" "))}</p>${stamp}`, selectId: b.id };
+      const bf = bestNow(snap, favs);
+      return { title: `Best right now: ${b.shortName}`, html: `${list([b])}<p class="small">${esc(b.verdict.reasons.slice(0, 3).join(" "))}</p>${bf && bf.id !== b.id ? `<p class="small">★ Best of your spots: <button class="link-btn strong" data-action="select" data-id="${bf.id}">${esc(bf.name)}</button> (${bf.now!.score.toFixed(1)}/10)</p>` : ""}${stamp}`, selectId: b.id };
     }
     case "board": {
-      const list = snap.spots.filter((s) => s.board.pick === cmd.board);
+      const g = snap.spots.filter((s) => s.board.pick === cmd.board).sort(byScore);
       const label = BOARD[cmd.board].label;
       return {
-        title: `${BOARD[cmd.board].icon} ${label} spots right now`,
-        html: list.length ? `<ul class="cr-list">${list.map(spotRow).join("")}</ul>${stamp}` : `<p>No spots call for the ${esc(label)} right now.</p>${stamp}`,
+        title: `${BOARD[cmd.board].icon} ${label} spots right now (${g.length})`,
+        html: g.length ? `${list(g)}${stamp}` : `<p>No spots call for the ${esc(label)} right now.</p>${stamp}`,
       };
     }
     case "spot": {
       const s = snap.spots.find((x) => x.id === cmd.spotId)!;
-      return { title: `Surf check · ${s.name}`, html: `<ul class="cr-list">${spotRow(s)}</ul><p class="small">${esc(s.verdict.reasons.slice(0, 3).join(" "))}</p>${stamp}`, selectId: s.id };
+      return { title: `Surf check · ${s.name}`, html: `${list([s])}<p class="small">${esc(s.verdict.reasons.slice(0, 3).join(" "))}</p>${stamp}`, selectId: s.id };
     }
     case "unknown-spot":
-      return { title: "Hmm, unknown spot", html: `I don't know "${esc(cmd.query)}". Try ${snap.spots.map((s) => `<button class="chip" data-action="ask" data-q="surf check ${esc(s.shortName.toLowerCase())}">surf check ${esc(s.shortName.toLowerCase())}</button>`).join(" ")}` };
+      return { title: "Hmm, unknown spot", html: `I don't know "${esc(cmd.query)}". Try ${["wedge", "lowers", "blackies", "salt creek", "malibu", "swamis"].map((q) => `<button class="chip" data-action="ask" data-q="surf check ${q}">surf check ${q}</button>`).join(" ")}` };
     default:
-      return { title: "How to use", html: `Type <code>surf check</code> for every spot, <code>surf check wedge</code> for one spot, <code>best right now</code>, or <code>groveler spots</code>.` };
+      return { title: "How to use", html: `Type <code>surf check</code> for your starred spots, <code>surf check all</code>, <code>surf check lowers</code>, <code>surf check laguna</code>, <code>surf check south oc</code>, <code>best right now</code>, or <code>groveler spots</code>.` };
   }
 }

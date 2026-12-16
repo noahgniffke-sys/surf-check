@@ -1,5 +1,5 @@
 // Orchestrates all sources into one Snapshot (the API's single response shape).
-import { SPOTS, type SpotConfig } from "./spots.js";
+import { REGION_LABEL, SPOTS, TIDE_STATIONS, type SpotConfig } from "./spots.js";
 import { fetchBuoy, fetchMarine, fetchNwsWind, fetchOpenMeteoWind, fetchTides, type HourMap, type MarineHour, type WindHour } from "./sources.js";
 import { fetchLifeguard } from "./lifeguard.js";
 import { boardFor, classifyWind, estimateSurf, levelFromScore, pickWindows, scoreHour, tideAt, verdictFor } from "./scoring.js";
@@ -14,27 +14,50 @@ let memo: { at: number; snap: Snapshot } | null = null;
 let inflight: Promise<Snapshot> | null = null;
 const MEMO_MS = 10 * 60_000;
 
+const MIN_FORCE_MS = 5 * 60_000; // "fresh" can't hammer upstream APIs
+
 export async function getSnapshot(force = false): Promise<Snapshot> {
-  if (!force && memo && Date.now() - memo.at < MEMO_MS) return memo.snap;
+  if (memo && Date.now() - memo.at < (force ? MIN_FORCE_MS : MEMO_MS)) return memo.snap;
   if (inflight) return inflight;
   inflight = buildSnapshot().then((snap) => { memo = { at: Date.now(), snap }; return snap; }).finally(() => { inflight = null; });
   return inflight;
 }
+
+/** Group spots that share a model grid cell so each upstream location is requested once. */
+function gridGroups(step: number): { points: { lat: number; lon: number }[]; index: number[] } {
+  const keys = new Map<string, number>(), points: { lat: number; lon: number }[] = [];
+  const index = SPOTS.map((s) => {
+    const k = `${Math.round(s.lat / step)}:${Math.round(s.lon / step)}`;
+    if (!keys.has(k)) { keys.set(k, points.length); points.push({ lat: s.lat, lon: s.lon }); }
+    return keys.get(k)!;
+  });
+  return { points, index };
+}
+
+/** Split a multi-location request into parallel chunks (keeps URLs and responses small). */
+async function chunked<T>(points: { lat: number; lon: number }[], size: number, fn: (p: { lat: number; lon: number }[]) => Promise<T[]>): Promise<T[]> {
+  const parts: { lat: number; lon: number }[][] = [];
+  for (let i = 0; i < points.length; i += size) parts.push(points.slice(i, i + size));
+  return (await Promise.all(parts.map(fn))).flat();
+}
+
+export const MARINE_GRID = gridGroups(0.03);
+export const WIND_GRID = gridGroups(0.05);
 
 export async function buildSnapshot(now = Date.now()): Promise<Snapshot> {
   const sources: SourceStatus[] = [];
   const stations = [...new Set(SPOTS.map((s) => s.tideStation))];
 
   const [marineR, omWindR, lgR, buoyR, buoy2R, ...tideRs] = await Promise.allSettled([
-    fetchMarine(SPOTS),
-    fetchOpenMeteoWind(SPOTS),
+    chunked(MARINE_GRID.points, 25, fetchMarine).then((cells) => MARINE_GRID.index.map((i) => cells[i])),
+    chunked(WIND_GRID.points, 25, fetchOpenMeteoWind).then((cells) => WIND_GRID.index.map((i) => cells[i])),
     fetchLifeguard(),
     fetchBuoy("46253", "San Pedro South"),
     fetchBuoy("46222", "San Pedro"),
     ...stations.map((st) => fetchTides(st, now)),
   ]);
 
-  sources.push({ id: "open-meteo-marine", name: "Open-Meteo Marine (waves, swell, sea temp)", ok: marineR.status === "fulfilled", detail: msg(marineR) });
+  sources.push({ id: "open-meteo-marine", name: "Open-Meteo Marine (waves, swell, sea temp)", ok: marineR.status === "fulfilled", detail: marineR.status === "fulfilled" ? `ok (${MARINE_GRID.points.length} grid points)` : msg(marineR) });
 
   // Wind: Open-Meteo first, NWS hourly as a fallback (one call per area).
   let windBySpot: HourMap<WindHour>[] | null = null;
@@ -42,19 +65,19 @@ export async function buildSnapshot(now = Date.now()): Promise<Snapshot> {
   if (omWindR.status === "fulfilled") {
     windBySpot = omWindR.value.map((x) => x.hours);
     currentBySpot = omWindR.value.map((x) => x.current);
-    sources.push({ id: "open-meteo-forecast", name: "Open-Meteo Forecast (wind, air temp)", ok: true, detail: "ok" });
+    sources.push({ id: "open-meteo-forecast", name: "Open-Meteo Forecast (wind, air temp)", ok: true, detail: `ok (${WIND_GRID.points.length} grid points)` });
   } else {
     sources.push({ id: "open-meteo-forecast", name: "Open-Meteo Forecast (wind, air temp)", ok: false, detail: msg(omWindR) });
-    const areas = [...new Set(SPOTS.map((s) => s.area))];
-    const nws = await Promise.allSettled(areas.map((a) => fetchNwsWind(SPOTS.find((s) => s.area === a)!)));
+    const regions = [...new Set(SPOTS.map((s) => s.region))];
+    const nws = await Promise.allSettled(regions.map((g) => fetchNwsWind(SPOTS.find((s) => s.region === g)!)));
     const ok = nws.some((r) => r.status === "fulfilled");
     sources.push({ id: "nws", name: "NWS api.weather.gov hourly (wind, air temp – fallback)", ok, detail: nws.map(msg).join(" / ") });
-    if (ok) windBySpot = SPOTS.map((s) => { const r = nws[areas.indexOf(s.area)]; return r.status === "fulfilled" ? r.value : new Map(); });
+    if (ok) windBySpot = SPOTS.map((s) => { const r = nws[regions.indexOf(s.region)]; return r.status === "fulfilled" ? r.value : new Map(); });
   }
 
   const tidesByStation = new Map<string, TideEvent[]>();
   stations.forEach((st, i) => { const r = tideRs[i]; if (r.status === "fulfilled") tidesByStation.set(st, r.value as TideEvent[]); });
-  sources.push({ id: "noaa-tides", name: `NOAA CO-OPS tide predictions (${stations.join(", ")})`, ok: tidesByStation.size > 0, detail: tideRs.map(msg).join(" / ") });
+  sources.push({ id: "noaa-tides", name: `NOAA CO-OPS tides (${stations.map((s) => `${TIDE_STATIONS[s] ?? s} ${s}`).join(", ")})`, ok: tidesByStation.size > 0, detail: tideRs.map(msg).join(" / ") });
 
   const buoy: BuoyObs | null = buoyR.status === "fulfilled" ? buoyR.value : buoy2R.status === "fulfilled" ? buoy2R.value : null;
   sources.push({ id: "ndbc", name: "NDBC buoys 46253 / 46222 (observed swell, water temp)", ok: !!buoy, detail: `${msg(buoyR)} / ${msg(buoy2R)}` });
@@ -176,8 +199,8 @@ function buildSpot(spot: SpotConfig, ctx: Ctx): SpotSnapshot {
   const notes = [...spot.notes];
   if (!ctx.marine) notes.push("Wave model unavailable – sizes may be missing.");
   return {
-    id: spot.id, name: spot.name, shortName: spot.shortName, area: spot.area,
-    lat: spot.lat, lon: spot.lon, facing: spot.facing, aliases: spot.aliases, tideStation: spot.tideStation,
+    id: spot.id, name: spot.name, shortName: spot.shortName, area: spot.area, region: spot.region, regionLabel: REGION_LABEL[spot.region],
+    lat: spot.lat, lon: spot.lon, facing: spot.facing, aliases: spot.aliases, tideStation: spot.tideStation, tideStationName: TIDE_STATIONS[spot.tideStation] ?? spot.tideStation,
     now: nowPoint, tideRising,
     nextTides: futureTides.slice(0, 2),
     todayTides: ctx.tides.filter((e) => localDateKey(e.t) === todayKey),

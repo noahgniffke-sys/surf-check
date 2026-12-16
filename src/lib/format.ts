@@ -12,15 +12,16 @@ export const fmtDeg = (d: number | null) => (d == null ? "–" : `${compass(d)} 
 export const shortTime = (t: number) => fmtTime(t).replace(":00", "").replace(" ", "").toLowerCase();
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** CSS class for wind color coding. */
+/** CSS class suffix for wind color coding. */
 export function windClass(h: Pick<HourPoint, "windMph" | "windCat"> | null): string {
   if (!h || h.windMph == null) return "none";
   if (h.windMph < 5) return "glassy";
   return h.windCat ?? "none";
 }
 
+/** Score color; night hours use a theme-aware token. */
 export function scoreColor(score: number, daylight = true): string {
-  if (!daylight) return "#dbe4ec";
+  if (!daylight) return "var(--night)";
   if (score >= 7) return "#10b981";
   if (score >= 5.5) return "#4ade80";
   if (score >= 4) return "#facc15";

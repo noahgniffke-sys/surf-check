@@ -60,8 +60,9 @@ export interface BoardRec { pick: BoardPick; label: string; reason: string }
 
 export interface SpotSnapshot {
   id: string; name: string; shortName: string; area: string;
+  region: "newport" | "north-oc" | "south-oc" | "la" | "north-sd"; regionLabel: string;
   lat: number; lon: number; facing: number; aliases: string[];
-  tideStation: string;
+  tideStation: string; tideStationName: string;
   now: HourPoint | null;
   tideRising: boolean | null;
   nextTides: TideEvent[];
