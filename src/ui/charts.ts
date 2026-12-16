@@ -1,74 +1,111 @@
-import type { HourPoint, SurfWindow, TideEvent } from "../../api/_lib/types";
-import { fmtHour, fmtTime, scoreColor } from "../lib/format";
+// Interactive SVG charts. The SVG is drawn in a 1000x100 box stretched to the container;
+// labels, markers and tooltips are HTML positioned in % so they never distort.
+import type { HourPoint, TideEvent } from "../../api/_lib/types";
+import { compass, esc, fmtDay, fmtHour, HOUR, shortTime } from "../lib/format";
 
-const HOUR = 3_600_000;
+export interface ChartPoint { t: number; v: number; tip: string }
+interface Series { t0: number; t1: number; min: number; max: number; points: ChartPoint[] }
+const registry = new Map<string, Series>();
 
-/** Wave-height sparkline (estimated surf, 48h) with a now marker. */
-export function waveSparkline(hours: HourPoint[], now: number, w = 300, h = 64): string {
-  if (hours.length < 2) return "";
-  const t0 = hours[0].t, t1 = hours[hours.length - 1].t;
-  const max = Math.max(3, ...hours.map((x) => x.surfHi));
-  const x = (t: number) => ((t - t0) / (t1 - t0)) * w;
-  const y = (v: number) => h - 14 - (v / max) * (h - 22);
-  const mid = hours.map((p) => `${x(p.t).toFixed(1)},${y(p.surfFt).toFixed(1)}`).join(" ");
-  const band = hours.map((p) => `${x(p.t).toFixed(1)},${y(p.surfHi).toFixed(1)}`).join(" ") + " " + [...hours].reverse().map((p) => `${x(p.t).toFixed(1)},${y(p.surfLo).toFixed(1)}`).join(" ");
-  const nx = x(now);
-  const nights = nightRects(hours, x, h - 12);
-  const peak = hours.reduce((a, b) => (b.surfFt > a.surfFt ? b : a));
-  return `<svg viewBox="0 0 ${w} ${h}" class="spark" role="img" aria-label="Wave height next 48 hours">
-    ${nights}
-    <polygon points="${band}" fill="rgba(56,189,248,.18)"/>
-    <polyline points="${mid}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"/>
-    ${now >= t0 && now <= t1 ? `<line x1="${nx}" x2="${nx}" y1="0" y2="${h - 12}" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="3 2"/>` : ""}
-    <text x="${x(peak.t)}" y="${Math.max(9, y(peak.surfHi) - 3)}" class="lbl" text-anchor="middle">${peak.surfLo}–${peak.surfHi}ft</text>
-    <text x="2" y="${h - 1}" class="lbl">today</text><text x="${w / 2}" y="${h - 1}" class="lbl" text-anchor="middle">tomorrow</text><text x="${w - 2}" y="${h - 1}" class="lbl" text-anchor="end">48h</text>
-  </svg>`;
+const xp = (s: Series, t: number) => Math.max(0, Math.min(100, ((t - s.t0) / (s.t1 - s.t0)) * 100));
+const yp = (s: Series, v: number) => 100 - ((v - s.min) / (s.max - s.min)) * 100;
+
+function chart(id: string, s: Series, o: {
+  cls: string; height: number; line: string; fill: string; now: number;
+  band?: { t: number; lo: number; hi: number }[]; markers?: { t: number; v: number; label: string; up: boolean }[];
+  shade?: [number, number][]; xLabels: { t: number; label: string }[]; ariaLabel: string;
+}): string {
+  registry.set(id, s);
+  const P = (t: number, v: number) => `${(xp(s, t) * 10).toFixed(1)},${yp(s, v).toFixed(2)}`;
+  const line = s.points.map((p) => P(p.t, p.v)).join(" ");
+  const area = `${P(s.points[0].t, s.min)} ${line} ${P(s.points[s.points.length - 1].t, s.min)}`;
+  const band = o.band?.length ? o.band.map((b) => P(b.t, b.hi)).join(" ") + " " + [...o.band].reverse().map((b) => P(b.t, b.lo)).join(" ") : "";
+  const shade = (o.shade ?? []).map(([a, b]) => `<rect x="${xp(s, a) * 10}" y="0" width="${(xp(s, b) - xp(s, a)) * 10}" height="100" class="shade"/>`).join("");
+  const markers = (o.markers ?? []).map((m) => `<span class="mk ${m.up ? "up" : "dn"}" style="left:${xp(s, m.t)}%;top:${yp(s, m.v)}%"><i></i><em>${esc(m.label)}</em></span>`).join("");
+  const nowOk = o.now >= s.t0 && o.now <= s.t1;
+  return `<div class="ichart ${o.cls}" data-chart="${id}" style="--h:${o.height}px" role="img" aria-label="${esc(o.ariaLabel)}" tabindex="0">
+    <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+      ${shade}
+      <polygon points="${area}" fill="${o.fill}"/>
+      ${band ? `<polygon points="${band}" fill="${o.fill}" opacity=".9"/>` : ""}
+      <polyline points="${line}" fill="none" stroke="${o.line}" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    </svg>
+    ${nowOk ? `<span class="nowline" style="left:${xp(s, o.now)}%"><b>now</b></span>` : ""}
+    ${markers}
+    <span class="guide" hidden></span><span class="gdot" hidden style="--c:${o.line}"></span><div class="tip" hidden></div>
+    <div class="xlabels">${o.xLabels.map((l) => `<span style="left:${xp(s, l.t)}%">${esc(l.label)}</span>`).join("")}</div>
+  </div>`;
 }
 
-function nightRects(hours: HourPoint[], x: (t: number) => number, h: number): string {
-  let out = "", start: number | null = null;
-  for (const p of hours) {
-    if (!p.daylight && start == null) start = p.t;
-    if (p.daylight && start != null) { out += `<rect x="${x(start)}" y="0" width="${x(p.t) - x(start)}" height="${h}" fill="rgba(0,0,0,.25)"/>`; start = null; }
+function nights(hours: HourPoint[]): [number, number][] {
+  const out: [number, number][] = [];
+  let start: number | null = null;
+  for (const h of hours) {
+    if (!h.daylight && start == null) start = h.t;
+    if (h.daylight && start != null) { out.push([start, h.t]); start = null; }
   }
-  if (start != null) out += `<rect x="${x(start)}" y="0" width="${x(hours[hours.length - 1].t) - x(start)}" height="${h}" fill="rgba(0,0,0,.25)"/>`;
+  if (start != null) out.push([start, hours[hours.length - 1].t + HOUR]);
   return out;
 }
 
-/** Tide curve for today with hi/lo labels and now marker. */
-export function tideGraph(hours: HourPoint[], events: TideEvent[], now: number, dayStart: number, w = 300, h = 74): string {
-  const day = hours.filter((p) => p.t >= dayStart && p.t < dayStart + 24 * HOUR && p.tideFt != null);
-  if (day.length < 2) return `<div class="muted small">Tide data unavailable</div>`;
-  const vals = [...day.map((p) => p.tideFt!), ...events.map((e) => e.ft)];
-  const lo = Math.min(...vals) - 0.3, hi = Math.max(...vals) + 0.5;
-  const x = (t: number) => ((t - dayStart) / (24 * HOUR)) * w;
-  const y = (v: number) => h - 14 - ((v - lo) / (hi - lo)) * (h - 26);
-  const pts = day.map((p) => `${x(p.t + HOUR / 2).toFixed(1)},${y(p.tideFt!).toFixed(1)}`);
-  const area = `${x(day[0].t + HOUR / 2)},${h - 12} ${pts.join(" ")} ${x(day[day.length - 1].t + HOUR / 2)},${h - 12}`;
-  const nowP = day.find((p) => now >= p.t && now < p.t + HOUR);
-  const labels = events.map((e) => `<circle cx="${x(e.t)}" cy="${y(e.ft)}" r="2.5" fill="#e2e8f0"/><text x="${Math.min(w - 20, Math.max(20, x(e.t)))}" y="${e.type === "H" ? y(e.ft) - 5 : y(e.ft) + 11}" class="lbl" text-anchor="middle">${e.type} ${e.ft.toFixed(1)}' ${fmtTime(e.t).replace(":00", "").replace(" ", "").toLowerCase()}</text>`).join("");
-  return `<svg viewBox="0 0 ${w} ${h}" class="tide" role="img" aria-label="Tide today">
-    <polygon points="${area}" fill="rgba(45,212,191,.16)"/>
-    <polyline points="${pts.join(" ")}" fill="none" stroke="#2dd4bf" stroke-width="2"/>
-    ${labels}
-    ${nowP ? `<line x1="${x(now)}" x2="${x(now)}" y1="0" y2="${h - 12}" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="3 2"/>` : ""}
-    <text x="0" y="${h - 1}" class="lbl">12a</text><text x="${w / 4}" y="${h - 1}" class="lbl" text-anchor="middle">6a</text><text x="${w / 2}" y="${h - 1}" class="lbl" text-anchor="middle">12p</text><text x="${(3 * w) / 4}" y="${h - 1}" class="lbl" text-anchor="middle">6p</text>
-  </svg>`;
+export function waveChart(id: string, hours: HourPoint[], now: number, height = 150): string {
+  if (hours.length < 2) return `<p class="muted">Wave data unavailable.</p>`;
+  const max = Math.max(3, ...hours.map((h) => h.surfHi)) * 1.15;
+  const s: Series = {
+    t0: hours[0].t, t1: hours[hours.length - 1].t, min: 0, max,
+    points: hours.map((h) => ({
+      t: h.t, v: h.surfFt,
+      tip: `<b>${fmtDay(h.t)} ${fmtHour(h.t)}</b><br>${h.surfLo}–${h.surfHi} ft surf<br>${h.swellFt ?? "–"} ft @ ${h.swellPeriod ?? "–"}s ${compass(h.swellDir)}<br>score ${h.score}/10`,
+    })),
+  };
+  const labels = [0, 6, 12, 18, 24, 30, 36, 42].map((k) => ({ t: s.t0 + k * HOUR, label: k === 0 ? fmtDay(s.t0) : k === 24 ? fmtDay(s.t0 + 24 * HOUR) : fmtHour(s.t0 + k * HOUR) }));
+  return chart(id, s, {
+    cls: "wave", height, line: "#0284c7", fill: "rgba(14,165,233,.16)", now,
+    band: hours.map((h) => ({ t: h.t, lo: h.surfLo, hi: h.surfHi })), shade: nights(hours),
+    xLabels: labels, ariaLabel: "Surf height for the next 48 hours. Hover or tap for details.",
+  });
 }
 
-/** 24-hour timeline strip, colored by surf score, with the top windows bracketed. */
-export function timelineStrip(hours: HourPoint[], windows: SurfWindow[], now: number, dayStart: number): string {
-  const day = hours.filter((p) => p.t >= dayStart && p.t < dayStart + 24 * HOUR);
-  const pct = (t: number) => Math.max(0, Math.min(100, ((t - dayStart) / (24 * HOUR)) * 100));
-  const cells = day.map((p) => `<span class="cell" style="left:${pct(p.t)}%;width:${100 / 24}%;background:${scoreColor(p.score, p.daylight)}" title="${fmtHour(p.t)} · score ${p.score} · ${p.surfLo}–${p.surfHi}ft · ${p.windMph ?? "–"}mph ${p.windDetail ?? ""}"></span>`).join("");
-  const wins = windows.map((w, i) => `<span class="win${w.past ? " past" : ""}" style="left:${pct(w.start)}%;width:${pct(w.end) - pct(w.start)}%"><b>${i + 1}</b></span>`).join("");
-  const nowMark = now >= dayStart && now < dayStart + 24 * HOUR ? `<span class="now" style="left:${pct(now)}%"></span>` : "";
-  return `<div class="timeline" aria-label="24 hour surf timeline">${cells}${wins}${nowMark}</div>
-    <div class="ticks"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>`;
+export function tideChart(id: string, hours: HourPoint[], events: TideEvent[], now: number, dayStart: number, height = 150): string {
+  const day = hours.filter((h) => h.t >= dayStart - HOUR && h.t < dayStart + 24 * HOUR && h.tideFt != null);
+  if (day.length < 2) return `<p class="muted">Tide data unavailable.</p>`;
+  const pts: ChartPoint[] = day.map((h) => ({ t: h.t + HOUR / 2, v: h.tideFt!, tip: `<b>${shortTime(h.t + HOUR / 2)}</b><br>tide ${h.tideFt!.toFixed(1)} ft` }));
+  for (const e of events) pts.push({ t: e.t, v: e.ft, tip: `<b>${e.type === "H" ? "High" : "Low"} tide · ${shortTime(e.t)}</b><br>${e.ft.toFixed(2)} ft` });
+  pts.sort((a, b) => a.t - b.t);
+  const inDay = pts.filter((p) => p.t >= dayStart && p.t <= dayStart + 24 * HOUR);
+  const vals = inDay.map((p) => p.v);
+  const s: Series = { t0: dayStart, t1: dayStart + 24 * HOUR, min: Math.min(...vals) - 0.6, max: Math.max(...vals) + 0.8, points: inDay };
+  return chart(id, s, {
+    cls: "tide", height, line: "#0d9488", fill: "rgba(20,184,166,.16)", now,
+    markers: events.map((e) => ({ t: e.t, v: e.ft, label: `${e.type} ${e.ft.toFixed(1)}' ${shortTime(e.t)}`, up: e.type === "H" })),
+    xLabels: [0, 6, 12, 18].map((k) => ({ t: dayStart + k * HOUR, label: ["12a", "6a", "12p", "6p"][k / 6] })),
+    ariaLabel: "Tide height today. Hover or tap for details.",
+  });
 }
 
-/** Wind arrow pointing where the wind is blowing TO. */
-export function windArrow(fromDeg: number | null, size = 18): string {
-  if (fromDeg == null) return "";
-  return `<svg class="arrow" width="${size}" height="${size}" viewBox="0 0 24 24" style="transform:rotate(${(fromDeg + 180) % 360}deg)"><path d="M12 2l6 12h-4v8h-4v-8H6z" fill="currentColor"/></svg>`;
+/** Wire up hover / tap tooltips for every .ichart (event delegation; call once). */
+export function bindChartTooltips(root: HTMLElement) {
+  const show = (el: HTMLElement, clientX: number) => {
+    const s = registry.get(el.dataset.chart ?? "");
+    if (!s) return;
+    const r = el.getBoundingClientRect();
+    const t = s.t0 + ((clientX - r.left) / r.width) * (s.t1 - s.t0);
+    let best = s.points[0];
+    for (const p of s.points) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    const x = xp(s, best.t), y = yp(s, best.v);
+    const guide = el.querySelector<HTMLElement>(".guide")!, dot = el.querySelector<HTMLElement>(".gdot")!, tip = el.querySelector<HTMLElement>(".tip")!;
+    guide.hidden = dot.hidden = tip.hidden = false;
+    guide.style.left = dot.style.left = `${x}%`;
+    dot.style.top = `${y}%`;
+    tip.innerHTML = best.tip;
+    tip.style.left = `${Math.min(85, Math.max(15, x))}%`;
+    tip.style.top = `${Math.max(0, y)}%`;
+  };
+  const hide = (el: Element) => el.querySelectorAll<HTMLElement>(".guide,.gdot,.tip").forEach((n) => (n.hidden = true));
+  root.addEventListener("pointermove", (e) => { const el = (e.target as Element).closest<HTMLElement>(".ichart"); if (el) show(el, e.clientX); });
+  root.addEventListener("pointerdown", (e) => { const el = (e.target as Element).closest<HTMLElement>(".ichart"); if (el) show(el, e.clientX); });
+  root.addEventListener("pointerout", (e) => {
+    const el = (e.target as Element).closest<HTMLElement>(".ichart");
+    if (el && (e as PointerEvent).pointerType === "mouse" && !el.contains(e.relatedTarget as Node)) hide(el);
+  });
 }

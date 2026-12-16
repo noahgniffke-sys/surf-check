@@ -1,6 +1,12 @@
 // Chat-style command parsing + fuzzy spot matching. Pure, UI-agnostic.
 export interface SpotRef { id: string; name: string; shortName: string; aliases: string[] }
-export type Command = { kind: "all" } | { kind: "spot"; spotId: string; query: string } | { kind: "unknown-spot"; query: string } | { kind: "help" };
+export type Command =
+  | { kind: "all" }
+  | { kind: "best" }
+  | { kind: "board"; board: "thruster" | "groveler" }
+  | { kind: "spot"; spotId: string; query: string }
+  | { kind: "unknown-spot"; query: string }
+  | { kind: "help" };
 
 export function normalize(s: string): string {
   return s.toLowerCase().replace(/street/g, "st").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
@@ -49,7 +55,10 @@ export function parseCommand(input: string, spots: SpotRef[]): Command {
   if (!n || n === "help" || n === "?") return { kind: "help" };
   const m = n.match(/^(?:surf ?check|check|surf|sc)\b ?(.*)$/);
   const rest = m ? m[1].trim() : n;
-  if (m && (!rest || rest === "all" || rest === "everything")) return { kind: "all" };
+  if (m && (!rest || rest === "all" || rest === "everything" || rest === "all spots")) return { kind: "all" };
+  if (/^(what s |whats |where s |wheres )?(the )?(best|top)( spot| one| surf)?( right)?( now| today)?$/.test(rest)) return { kind: "best" };
+  if (/grovel|\bfish\b|small board/.test(rest)) return { kind: "board", board: "groveler" };
+  if (/thruster|shortboard|short board|3 fin|three fin|tri fin/.test(rest)) return { kind: "board", board: "thruster" };
   const hit = matchSpot(rest, spots);
   if (hit) return { kind: "spot", spotId: hit.spot.id, query: rest };
   return m ? { kind: "unknown-spot", query: rest } : { kind: "help" };

@@ -5,7 +5,15 @@ River Jetty, The Wedge, 18th St, 17th St / Newport Point, Tower 4 (Huntington St
 
 Per spot: estimated surf height, primary swell (height / period / direction), wind (mph, compass bearing, offshore / cross-shore / onshore relative to the beach), tide with next high/low, sea + air temp, a **Go / Caution / Stay home** verdict with reasons, a **thruster vs 6'2" groveler** pick, today's top 3 surf windows on a 24h timeline, a 48h wave sparkline, a tide graph and a 7-day forecast. Newport Beach lifeguard hazard level, bulletins and tower flags are shown in a banner. Auto-refreshes every 15 minutes.
 
-Type `surf check` for every spot or `surf check <spot>` (fuzzy: `wedge`, `18th`, `17th`, `river jetty`, `tower 4`, `hb pier`…).
+Type `surf check` for every spot or `surf check <spot>` (fuzzy: `wedge`, `18th`, `17th`, `river jetty`, `tower 4`, `hb pier`…), plus `best right now` and `groveler spots` / `thruster spots`.
+
+### UI
+
+* **Overview + focus layout**: compact spot cards (verdict, score, surf, swell, color-coded wind, board, 24h bar) on the left; the selected spot's detail panel on the right (desktop) or inline under the card (mobile). Selection is kept in the URL hash (`/#wedge`).
+* **Filters & sort**: area (Newport / Huntington), board (thruster / groveler), sort by best now, biggest or cleanest wind.
+* **Hour scrubber**: hover or tap any hour of today to see surf, swell, wind, tide, score and board for that hour; "Back to now" resets. Arrow keys work too.
+* **Tabs**: Overview & Windows, Tide & Swell (48h wave chart + tide curve with hover/tap tooltips, high/low table, buoy), 7-Day Forecast (tap a day for tides and temps).
+* **Lifeguard pill** in the top bar expands to the full Newport lifeguard report; quick-prompt chips run the chat in one click.
 
 ## Architecture
 

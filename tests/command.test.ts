@@ -20,6 +20,13 @@ describe("chat commands", () => {
     expect(id("surf check hb pier")).toBe("hb-pier");
     expect(id("surf check huntington pier")).toBe("hb-pier");
   });
+  it("best + board prompts", () => {
+    expect(id("best right now")).toBe("best");
+    expect(id("surf check best")).toBe("best");
+    expect(id("whats the best spot today")).toBe("best");
+    const g = parseCommand("groveler spots", spots); expect(g.kind === "board" && g.board).toBe("groveler");
+    const th = parseCommand("surf check thruster", spots); expect(th.kind === "board" && th.board).toBe("thruster");
+  });
   it("unknown spot / help", () => {
     expect(id("surf check malibu")).toBe("unknown-spot");
     expect(id("hello")).toBe("help");
