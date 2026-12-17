@@ -104,10 +104,10 @@ export function detailPanel(s: SpotSnapshot, snap: Snapshot, dayStart: number, s
   const tabs: [Tab, string][] = [["overview", "Overview & Windows"], ["tide", "Tide & Swell"], ["forecast", "14-Day Forecast"]];
   const body = st.tab === "tide" ? tideTab(s, snap, dayStart) : st.tab === "forecast" ? forecastTab(s, st.openDay) : overviewTab(s, snap.generatedAt, st.preview ?? st.scrub);
   return `<div class="detail-card">
-    <header class="d-head">
+    <header class="d-head" data-action="minimize-detail" title="Tap to minimize">
       <div><p class="eyebrow">${esc(s.regionLabel)} · ${esc(s.area)} · faces ${fmtDeg(s.facing)}</p><h2 id="detail-title" tabindex="-1">${esc(s.name)}</h2>
         <div class="d-badges">${badge(s.verdict.level, s.verdict.label)}${boardBadge(s.board.pick)}</div></div>
-      <div class="d-actions">${starButton(s.id, s.shortName, st.fav, true)}<button class="icon-btn" data-action="share" data-id="${s.id}" aria-label="Copy link to ${esc(s.name)}" title="Copy link">🔗</button><button class="icon-btn cmp-btn${st.comparing ? " on" : ""}" data-action="compare" data-id="${s.id}" aria-pressed="${st.comparing}" title="Compare side by side">⇄ <span class="hide-sm">Compare</span></button>${s.camUrl ? `<a class="icon-btn cam-btn" href="${esc(s.camUrl)}" target="_blank" rel="noopener" aria-label="Live cam for ${esc(s.name)} (opens a new tab)">📹 <span class="hide-sm">Live Cam ↗</span></a>` : ""}</div>
+      <div class="d-actions">${starButton(s.id, s.shortName, st.fav, true)}<button class="icon-btn" data-action="share" data-id="${s.id}" aria-label="Copy link to ${esc(s.name)}" title="Copy link">🔗</button><button class="icon-btn cmp-btn${st.comparing ? " on" : ""}" data-action="compare" data-id="${s.id}" aria-pressed="${st.comparing}" title="Compare side by side">⇄ <span class="hide-sm">Compare</span></button><button type="button" class="min-btn" data-action="minimize-detail" aria-label="Minimize ${esc(s.shortName)} details" aria-expanded="true" title="Minimize"><span aria-hidden="true">⌃</span> <span>Minimize</span></button>${s.camUrl ? `<a class="icon-btn cam-btn" href="${esc(s.camUrl)}" target="_blank" rel="noopener" aria-label="Live cam for ${esc(s.name)} (opens a new tab)">📹 <span class="hide-sm">Live Cam ↗</span></a>` : ""}</div>
     </header>
     <div id="readout">${readout(s, st.preview ?? st.scrub, snap.generatedAt)}</div>
     ${scrubber(s, dayStart, snap.generatedAt, st.preview ?? st.scrub)}

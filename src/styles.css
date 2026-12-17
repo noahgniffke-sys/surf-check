@@ -410,3 +410,23 @@ button.hl:hover { transform: translateY(-2px); border-color: var(--accent); }
   .tabs { max-width: 100%; }
   .tab { padding-left: 9px; padding-right: 9px; }
 }
+
+/* ---------- tap again to minimize (mobile / stacked layout) ---------- */
+.min-btn { display: none; }
+.d-head[data-action] { cursor: default; }
+.reply-toggle { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 36px; border: 0; background: none; padding: 4px 2px; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: 10px; }
+.reply-toggle b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-toggle:hover { background: var(--bg-grad, rgba(0,0,0,.03)); }
+.reply-chev { color: var(--muted); font-size: 12px; width: 12px; flex: none; }
+.reply-hint { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.reply-card.is-min .reply-head { margin-bottom: 0; }
+@media (max-width: 1099px) {
+  .d-head[data-action="minimize-detail"] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .min-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .min-btn:hover { color: var(--ink); }
+  .spot.is-min { outline: 2px dashed var(--line2, var(--line)); outline-offset: -2px; }
+}
+@media (max-width: 520px) {
+  .d-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  .min-btn { padding: 6px 9px; }
+}

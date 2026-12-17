@@ -16,6 +16,7 @@ export interface SpotMap {
   setTheme(dark: boolean): void;
   invalidate(): void;
   focus(id: string): void;
+  closeTips(): void;
 }
 
 const BOARD: Record<string, string> = { thruster: "🏄 Thruster", groveler: "🐟 Groveler", either: "Either board" };
@@ -56,6 +57,7 @@ export function createMap(el: HTMLElement, onSelect: (id: string) => void, dark:
       el.dataset.tiles = d ? "dark" : "light";
     },
     invalidate() { map.invalidateSize(); },
+    closeTips() { markers.forEach((m) => m.closeTooltip()); },
     focus(id) { const m = markers.get(id); if (m && !map.getBounds().contains(m.getLatLng())) map.panTo(m.getLatLng()); },
   };
 }

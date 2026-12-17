@@ -9,6 +9,7 @@ import type { SpotMap } from "./ui/map";
 import { answer, QUICK_PROMPTS } from "./ui/chat";
 import { bindChartTooltips } from "./ui/charts";
 import { detailPanel, readout, type Tab } from "./ui/detail";
+import { tapMinimizes } from "./lib/collapse";
 import { explainSection } from "./lib/explain";
 import { chatForecast } from "./lib/forecastView";
 import { parseCommand } from "./lib/command";
@@ -43,6 +44,10 @@ const state = {
   lgOpen: false, guideOpen: false,
   favs: loadFavs(),
   reply: null as { title: string; html: string } | null,
+  /** Mobile: detail panel minimized (tap the same spot again to reopen). */
+  detailMin: false,
+  /** Chat reply minimized by tapping its header. */
+  replyMin: false,
   view: (ls(VIEW_KEY) === "map" ? "map" : "list") as "list" | "map",
   compare: [] as string[],
   loc: null as { lat: number; lon: number } | null,
@@ -172,7 +177,7 @@ function renderPanels() {
 
 function renderReply() {
   $("reply").innerHTML = state.reply
-    ? `<div class="reply-card"><div class="reply-head"><b>${esc(state.reply.title)}</b><button class="icon-btn sm" data-action="dismiss" aria-label="Dismiss reply">✕</button></div><div class="reply-body">${cu(state.reply.html)}</div></div>`
+    ? `<div class="reply-card${state.replyMin ? " is-min" : ""}"><div class="reply-head"><button type="button" class="reply-toggle" data-action="toggle-reply" aria-expanded="${!state.replyMin}" aria-controls="reply-body" title="${state.replyMin ? "Expand" : "Minimize"}"><span class="reply-chev" aria-hidden="true">${state.replyMin ? "▸" : "▾"}</span><b>${esc(state.reply.title)}</b><span class="reply-hint">${state.replyMin ? "Tap to expand" : "Tap to minimize"}</span></button><button class="icon-btn sm" data-action="dismiss" aria-label="Dismiss reply">✕</button></div><div class="reply-body" id="reply-body"${state.replyMin ? " hidden" : ""}>${cu(state.reply.html)}</div></div>`
     : "";
 }
 
@@ -197,7 +202,7 @@ function renderList() {
 function renderMap(list = visibleSpots()) {
   if (spotMap) { spotMap.invalidate(); spotMap.update(list, state.selected, state.favs, `${state.region}|${state.board}|${state.query}`); return; }
   if (!mapLoading) mapLoading = import("./ui/map").then(({ createMap }) => {
-    spotMap = createMap($("map"), (id) => select(id, { scroll: false }), isDark());
+    spotMap = createMap($("map"), (id) => select(id, { scroll: false, toggle: true }), isDark());
     spotMap.update(visibleSpots(), state.selected, state.favs, `${state.region}|${state.board}|${state.query}`);
   }).catch((e) => { toast("Map failed to load: " + (e as Error).message); mapLoading = null; });
 }
@@ -245,6 +250,14 @@ function renderDetail() {
 /** Desktop: detail sits beside the list. Mobile: it opens inline right under the selected card. */
 function placeDetail() {
   const detail = $("detail");
+  const minimized = state.detailMin && !WIDE.matches;
+  detail.hidden = minimized;
+  detail.classList.toggle("is-min", minimized);
+  document.querySelectorAll<HTMLElement>(".spot[data-id]").forEach((c) => {
+    const min = minimized && c.dataset.id === state.selected;
+    c.classList.toggle("is-min", min);
+    if (c.dataset.id === state.selected) c.querySelector(".spot-hit")?.setAttribute("aria-expanded", String(!min));
+  });
   if (WIDE.matches) { if (detail.parentElement !== $("main")) $("main").appendChild(detail); return; }
   if (state.view === "map") { $("mapwrap").after(detail); return; }
   const card = document.querySelector(`.spot[data-id="${state.selected}"]`);
@@ -279,7 +292,19 @@ function renderAll() {
     <p>Surf heights are estimates from model swell, period and each beach's exposure – always check with lifeguards. Not affiliated with Surfline or the City of Newport Beach. <a href="https://github.com/noahgniffke-sys/surf-check" target="_blank" rel="noopener">Source on GitHub</a></p>`;
 }
 
-function select(id: string, opts: { scroll?: boolean; scrub?: number | null } = {}) {
+const stacked = () => !WIDE.matches;
+
+/** Minimize the mobile detail panel (keeps the spot selected so tapping it again reopens it). */
+function minimizeDetail() {
+  if (!stacked()) return;
+  state.detailMin = true;
+  spotMap?.closeTips();
+  renderList(); renderDetail();
+}
+
+function select(id: string, opts: { scroll?: boolean; scrub?: number | null; toggle?: boolean } = {}) {
+  if (opts.toggle && tapMinimizes({ stacked: stacked(), sameSpot: state.selected === id, detailOpen: !state.detailMin })) { minimizeDetail(); return; }
+  state.detailMin = false;
   if (state.selected !== id) state.openDay = null;
   state.selected = id;
   state.scrub = opts.scrub ?? null;
@@ -331,22 +356,22 @@ async function ask(q: string) {
   if (cmd?.kind === "forecast" && state.snap) {
     const id = cmd.spotId ?? (state.selected && state.snap.spots.some((s) => s.id === state.selected) ? state.selected : null) ?? bestNow(state.snap, state.favs)?.id ?? null;
     if (!id || (!cmd.spotId && cmd.query && !/^(my|mine|here|me)$/.test(cmd.query))) {
-      state.reply = { title: "Which spot?", html: `I couldn't find "${esc(cmd.query)}". Try <code>14 day forecast wedge</code> or <code>forecast lowers</code>.` };
+      state.replyMin = false; state.reply = { title: "Which spot?", html: `I couldn't find "${esc(cmd.query)}". Try <code>14 day forecast wedge</code> or <code>forecast lowers</code>.` };
       renderReply(); return;
     }
-    state.reply = { title: "14-day forecast", html: '<p class="muted small">Loading the 2-week forecast…</p>' };
+    state.replyMin = false; state.reply = { title: "14-day forecast", html: '<p class="muted small">Loading the 2-week forecast…</p>' };
     renderReply();
     for (let i = 0; pending.has(id) && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
     await ensureFull(id);
     const s = fullCache.get(id) ?? state.snap?.spots.find((x) => x.id === id);
     if (!s) return;
-    state.reply = { title: `14-day forecast · ${s.name}`, html: cu(chatForecast(s)) };
+    state.replyMin = false; state.reply = { title: `14-day forecast · ${s.name}`, html: cu(chatForecast(s)) };
     renderReply();
     select(id, { scroll: false });
     return;
   }
   const r = answer(q, state.snap, state.favs);
-  state.reply = { title: r.title, html: r.html };
+  state.replyMin = false; state.reply = { title: r.title, html: r.html };
   renderReply();
   if (r.selectId) select(r.selectId, { scroll: false });
 }
@@ -357,7 +382,14 @@ document.addEventListener("click", (e) => {
   if (!el) return;
   const a = el.dataset.action!, v = el.dataset.v ?? "";
   switch (a) {
-    case "select": fullErr.delete(el.dataset.id!); select(el.dataset.id!); break;
+    case "select": {
+      const id = el.dataset.id!;
+      // Only a tap on the spot card itself toggles; "Try again" / chat links just open.
+      const fromCard = !!el.closest(".spot");
+      fullErr.delete(id); select(id, { toggle: fromCard });
+      break;
+    }
+    case "minimize-detail": minimizeDetail(); break;
     case "window": state.tab = "overview"; select(el.dataset.id!, { scrub: Number(el.dataset.t) }); break;
     case "region": state.region = v; renderList(); break;
     case "board": state.board = v; renderList(); break;
@@ -398,7 +430,8 @@ document.addEventListener("click", (e) => {
     }
     case "share": share(el.dataset.id!); break;
     case "ask": ($("q") as HTMLInputElement).value = el.dataset.q ?? ""; ask(el.dataset.q ?? ""); break;
-    case "dismiss": state.reply = null; renderReply(); ($("q") as HTMLInputElement).focus(); break;
+    case "dismiss": state.reply = null; state.replyMin = false; renderReply(); ($("q") as HTMLInputElement).focus(); break;
+    case "toggle-reply": state.replyMin = !state.replyMin; renderReply(); break;
     case "refresh": load(true); break;
   }
 });
@@ -415,6 +448,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") {
     if (state.lgOpen || state.guideOpen) { state.lgOpen = state.guideOpen = false; renderPanels(); }
+    else if (state.reply && !state.replyMin) { state.replyMin = true; renderReply(); }
     else if (state.reply) { state.reply = null; renderReply(); }
   }
   if (e.key === "/" && !/INPUT|TEXTAREA/.test(el.tagName)) { e.preventDefault(); $("spot-search").focus(); }
@@ -441,7 +475,7 @@ document.addEventListener("pointerover", (e) => {
 $("spot-search").addEventListener("input", (e) => { state.query = (e.target as HTMLInputElement).value; renderList(); });
 window.addEventListener("hashchange", () => { const id = decodeURIComponent(location.hash.slice(1)); if (id && id !== state.selected && state.snap?.spots.some((s) => s.id === id)) select(id); });
 bindChartTooltips(document.body);
-WIDE.addEventListener("change", () => placeDetail());
+WIDE.addEventListener("change", () => { if (WIDE.matches) { state.detailMin = false; renderList(); renderDetail(); } else placeDetail(); });
 setTheme(isDark() ? "dark" : "light", false);
 setUnitsUI(getUnits(), false);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - state.lastFetch > REFRESH_MS) load(); });
